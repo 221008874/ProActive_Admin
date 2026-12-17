@@ -1,4 +1,4 @@
-// Product editor.
+﻿// Product editor.
 //
 // An overlay panel rather than a page: editing is a context switch the owner
 // expects to come back from, and the stock grid is only useful beside the
@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Button, Checkbox, ColorDot, ErrorState, Field, IconClose, IconPlus, IconTrash,
+  Button, Checkbox, ColorDot, Dialog, ErrorState, Field, IconClose, IconPlus, IconTrash,
   Select, Skeleton, StockGrid, thumb, loc
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
@@ -44,11 +44,43 @@ const ERROR_FIELDS = [
 // merge below has to know which fields the live pass has an *opinion* about —
 // including the ones it currently considers fine, which is precisely what lets
 // a stale "choose at least one colour" be dropped.
-const LIVE_KEYS = ['price', 'compareAtPrice', 'colors', 'sizes', 'images', 'variants']
+const LIVE_KEYS = ['title', 'slug', 'price', 'compareAtPrice', 'colors', 'sizes', 'images', 'variants']
 
 /** Translate a service validation message, filling the `{max}` placeholder. */
 function translateError(t, message) {
   return t(message, { max: MAX_VARIANTS })
+}
+
+/** Natural pixel size of a local file, or null when it is not a readable image. */
+function fileImageSize(file) {
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      resolve({ width: img.naturalWidth, height: img.naturalHeight })
+      URL.revokeObjectURL(objectUrl)
+    }
+    img.onerror = () => { resolve(null); URL.revokeObjectURL(objectUrl) }
+    img.src = objectUrl
+  })
+}
+
+/**
+ * Normalise a hex colour to #rrggbb, or return null when it is not one.
+ *
+ * The colour dot paints `background: var(--sw)`, so an invalid value renders a
+ * blank chip with no error - the owner cannot tell a typo from a real colour.
+ * Expanding 3-digit hex and lowercasing keeps the value the native colour
+ * picker produces; anything else is refused at the point of use.
+ */
+function normalizeHex(value) {
+  const text = String(value ?? "").trim().toLowerCase()
+  if (/^#[0-9a-f]{6}$/.test(text)) return text
+  if (/^#[0-9a-f]{3}$/.test(text)) {
+    const [, r, g, b] = text
+    return `#${r}${r}${g}${g}${b}${b}`
+  }
+  return null
 }
 
 /** Normalise legacy "2XL" → "XXL" in a size array. */
@@ -214,7 +246,9 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
           compareAtPrice: compareAt === '' ? null : Number(compareAt),
           material: material || null,
           care: care ? care.split(',').map((c) => c.trim()).filter(Boolean) : [],
-          images: images.map(({ primary, ...rest }) => ({ ...rest, isPrimary: !!primary })),
+          // Whitelisted on purpose: width/height are display metadata read from
+          // the local file, not part of the product document.
+          images: images.map((img) => ({ url: img.url, color: img.color ?? null, isPrimary: !!img.primary })),
           colors,
           sizes,
           isNew: showNew,
@@ -258,10 +292,26 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
     if (!window.confirm(t('archiveProductConfirm') ?? 'Archive this product?')) return
     try {
       await archiveProduct(productId)
-      onSaved?.(productId)
+      onSaved?.(productId, 'archived')
     } catch (e) {
       console.error('Could not archive product:', e)
       setFormErrors({ _form: e?.message ?? String(e) })
+    }
+  }
+
+  // Uploads are serialised by PhotoUploader itself (one in-flight file at a
+  // time), so the flag only has to mirror the request, not a queue.
+  const handleUpload = async (file) => {
+    setUploading(true)
+    try {
+      // Read the size from the local file before it is uploaded: the original
+      // is the only place the true dimensions exist (every rendered URL is
+      // resized), and a too-small photo is what makes the store look blurry.
+      const size = await fileImageSize(file)
+      const url = await uploadImage(file)
+      setImages((prev) => [...prev, { url, primary: prev.length === 0, color: colors[0]?.id ?? null, ...(size ?? {}) }])
+    } finally {
+      setUploading(false)
     }
   }
 
@@ -290,7 +340,7 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
     )
   }
 
-return (
+  return (
     <EditorShell
       title={productId ? t('editProduct') : t('addProduct')}
       L={L}
@@ -330,7 +380,7 @@ return (
 
       <section className="pa-editor__section">
         <div className="pa-editor__row">
-          <Field id="e-title-en" label={t('nameEn')} value={title.en}
+          <Field id="e-title-en" label={t('nameEn')} required value={title.en}
             onChange={(e) => setTitle((p) => ({ ...p, en: e.target.value }))}
             onBlur={() => setTouched((prev) => ({ ...prev, title: true }))}
             error={activeErrors.title && (touched.title || submitted) ? (translateError(t, activeErrors.title)) : undefined} />
@@ -340,7 +390,7 @@ return (
             error={activeErrors.title && (touched.title || submitted) ? (translateError(t, activeErrors.title)) : undefined} />
         </div>
         <div className="pa-editor__row">
-          <Field id="e-slug" label={`${t('slug')} (${t('optional')})`} value={slug}
+          <Field id="e-slug" label={t('slug')} value={slug}
             onChange={(e) => setSlug(e.target.value)}
             onBlur={() => setTouched((prev) => ({ ...prev, slug: true }))}
             error={activeErrors.slug && (touched.slug || submitted) ? (translateError(t, activeErrors.slug)) : undefined}
@@ -368,11 +418,18 @@ return (
           onChange={(e) => setDescription((p) => ({ ...p, ar: e.target.value }))}
           onBlur={() => setTouched((prev) => ({ ...prev, description: true }))}
           error={activeErrors.description && (touched.description || submitted) ? (translateError(t, activeErrors.description)) : undefined} />
+        {/* A warning, not a blocker: the store hides an empty description
+            section, so saving without one is allowed but loses selling copy. */}
+        {!description.ar && !description.en && (
+          <div className="pa-hint pa-hint--warn">
+            {L('descriptionEmptyWarn', 'No description: the product page hides this section.', 'مفيش وصف: القسم ده هيختفي من صفحة المنتج.')}
+          </div>
+        )}
       </section>
 
       <section className="pa-editor__section">
         <div className="pa-editor__row">
-          <Field id="e-price" label={t('price')} type="number" min="0" step="0.01" value={price}
+          <Field id="e-price" label={t('price')} required type="number" min="0" step="0.01" value={price}
             onChange={(e) => setPrice(e.target.value)}
             onBlur={() => setTouched((prev) => ({ ...prev, price: true }))}
             error={activeErrors.price && (touched.price || submitted) ? (translateError(t, activeErrors.price)) : undefined} />
@@ -386,7 +443,7 @@ return (
         {discount > 0 && (
           <div className="pa-callout">
             {L('discountPreview', 'Shown as', 'هيظهر كـ')}{' '}
-            <b style={{ color: 'var(--pa-sale)' }}>-{discount}%</b>
+            <b style={{ color: 'var(--pa-sale)' }}><bdi dir="ltr">-{discount}%</bdi></b>
           </div>
         )}
         <div className="pa-editor__row">
@@ -400,6 +457,11 @@ return (
             error={activeErrors.care && (touched.care || submitted) ? (translateError(t, activeErrors.care)) : undefined}
             hint={L('careHint', 'Comma separated, e.g. machine wash cold, do not bleach', 'مفصولة بفاصلة')} />
         </div>
+        {(!material || !care) && (
+          <div className="pa-hint pa-hint--warn">
+            {L('materialCareEmptyWarn', 'Material or care is empty: the product page hides that section.', 'الخامة أو العناية فاضية: القسم ده هيختفي من صفحة المنتج.')}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
           <Checkbox id="e-new" label={t('showNewBadge')} checked={showNew} onChange={setShowNew} />
           <Checkbox id="e-featured" label={t('featured')} checked={featured} onChange={setFeatured} />
@@ -411,13 +473,24 @@ return (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           {colors.map((c) => (
             <span key={c.id} className="pa-colorchip">
-              <ColorDot color={c} lang={lang} selected={false} />
+              {/* A plain dot, not a <ColorDot> button: the chip's own remove button
+                  is the control, and a second dead 50x50 button next to it read as
+                  something to press. */}
+              <span className="pa-dot" style={{ "--sw": c.hex ?? "#121212" }} aria-hidden="true" />
               <span>{loc(c.name, lang)}</span>
-              <button type="button" aria-label={`${t('remove')} ${loc(c.name, lang)}`}
+              <button type="button" className="pa-colorchip__remove" aria-label={`${t('remove')} ${loc(c.name, lang)}`}
                 onClick={() => {
-                  setColors((prev) => prev.filter((x) => x.id !== c.id))
-                  // Stock for a removed colour has no column left to live in.
-                  setStock((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${c.id}_`))))
+                  // Removing a colour throws away every stock number the owner
+                  // typed for it, so say so before it happens. The target is the
+                  // smallest control in the panel (16px) and sits right beside the
+                  // large dot, which is how it gets hit by accident.
+                  if (window.confirm(L('removeColorConfirm',
+                    `Remove ${loc(c.name, lang)}? Its stock numbers will be cleared.`,
+                    `تحذف ${loc(c.name, lang)}؟ هتتمسح أرقام المخزون بتاعتها.`))) {
+                    setColors((prev) => prev.filter((x) => x.id !== c.id))
+                    // Stock for a removed colour has no column left to live in.
+                    setStock((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith(`${c.id}_`))))
+                  }
                 }}>
                 <IconClose width={16} height={16} />
               </button>
@@ -476,6 +549,17 @@ return (
             <div key={img.url ?? i} className={`pa-phototile ${img.primary ? 'is-primary' : ''}`}>
               <img src={thumb(img.url, 200)} alt="" loading="lazy" />
               <span className="pa-phototile__dot" style={{ '--sw': colors.find((c) => c.id === img.color)?.hex ?? '#121212' }} />
+              {/* Original size, known for photos uploaded from this form. A
+                  storefront slot is ~860px wide at 1x, so anything under 800px
+                  on the long side is stretched and looks soft. */}
+              {img.width > 0 && (
+                <span className={`pa-phototile__size ${Math.max(img.width, img.height) < 800 ? 'is-small' : ''}`}
+                  title={Math.max(img.width, img.height) < 800
+                    ? L('photoTooSmall', 'Small photo: it will look blurry on the store', 'الصورة صغيرة وهتبان مش واضحة في المتجر')
+                    : undefined}>
+                  {img.width}×{img.height}
+                </span>
+              )}
               <button type="button" className="pa-phototile__primary" aria-pressed={!!img.primary}
                 aria-label={`${t('primaryPhoto')} ${i + 1}`}
                 onClick={() => setImages((prev) => prev.map((x, j) => ({ ...x, primary: j === i })))}>
@@ -487,26 +571,12 @@ return (
               </button>
             </div>
           ))}
-          <PhotoUploader
-            busy={uploading}
-            L={L}
-            onUpload={async (file) => {
-              setUploading(true)
-              try {
-                const url = await uploadImage(file)
-                setImages((prev) => [...prev, {
-                  url,
-                  primary: prev.length === 0,
-                  color: colors[0]?.id ?? null
-                }])
-              } catch (e) {
-                console.error('Upload failed:', e)
-                setFormErrors({ _form: t('uploadFailed') ?? 'Upload failed' })
-              } finally {
-                setUploading(false)
-              }
-            }}
-          />
+            <PhotoUploader
+              busy={uploading}
+              onUpload={handleUpload}
+              setFormErrors={setFormErrors}
+              L={L}
+            />
         </div>
         {activeErrors.images && (touched.images || submitted) && <div className="pa-error">{translateError(t, activeErrors.images)}</div>}
       </section>
@@ -528,20 +598,16 @@ return (
 /** The panel chrome: a sticky ink header, a scrolling body, a sticky footer. */
 function EditorShell({ title, L, onClose, footer, bodyRef, children }) {
   return (
-    <>
-      <div className="pa-sheet-backdrop" onClick={onClose} />
-      <aside className="pa-editor" role="dialog" aria-modal="true" aria-label={title}>
-        <header className="pa-editor__head">
-          <h2>{title}</h2>
-          <button type="button" className="pa-icon-btn" style={{ width: 44, height: 44 }}
-            aria-label={L('close', 'Close', 'إغلاق')} onClick={onClose}>
-            <IconClose width={22} height={22} />
-          </button>
-        </header>
-        <div className="pa-editor__body" ref={bodyRef}>{children}</div>
-        {footer && <footer className="pa-editor__foot">{footer}</footer>}
-      </aside>
-    </>
+    <Dialog
+      open
+      onClose={onClose}
+      title={title}
+      bodyRef={bodyRef}
+      closeLabel={L('close', 'Close', '\u0625\u063a\u0644\u0627\u0642')}
+      footer={footer}
+    >
+      {children}
+    </Dialog>
   )
 }
 
@@ -556,7 +622,11 @@ function ColorAdder({ onAdd, taken, L }) {
 
   const add = () => {
     if (!en.trim() || !id || duplicate) return
-    onAdd({ id, name: { ar: ar.trim() || en.trim(), en: en.trim() }, hex })
+    // A hex the colour dot cannot paint ("red", "#12", "") used to be written
+    // straight to Firestore and rendered as a blank dot with no error.
+    const normalised = normalizeHex(hex)
+    if (!normalised) return
+    onAdd({ id, name: { ar: ar.trim() || en.trim(), en: en.trim() }, hex: normalised })
     setEn(''); setAr(''); setHex('#121212'); setOpen(false)
   }
 
@@ -575,10 +645,25 @@ function ColorAdder({ onAdd, taken, L }) {
         onChange={(e) => setEn(e.target.value)} />
       <Field id="ca-ar" label={L('colorNameAr', 'Colour (AR)', 'اللون (عربي)')} admin dir="rtl" value={ar}
         onChange={(e) => setAr(e.target.value)} />
-      <Field id="ca-hex" label={L('colorHex', 'Hex', 'كود اللون')} admin value={hex}
-        onChange={(e) => setHex(e.target.value)} />
+      {/* A real colour picker, not a blind hex text field. The native
+          <input type=color> is keyboard-operable, needs no format knowledge, and
+          always yields a valid value; the text field stays for precision, and the
+          swatch previews the current choice next to the name fields. */}
+      <span style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <input type="color" value={normalizeHex(hex) ?? '#000000'} aria-label={L('colorPicker', 'Colour picker', 'منتقي اللون')}
+          onChange={(e) => setHex(e.target.value)} />
+        <Field id="ca-hex" label={L('colorHex', 'Hex', 'كود اللون')} admin value={hex}
+          onChange={(e) => setHex(e.target.value)} />
+        <span className="pa-swatch pa-swatch--lg pa-swatch--preview" style={{ '--sw': normalizeHex(hex) ?? 'transparent' }}
+          aria-hidden="true" />
+      </span>
+      {/* A half-typed hex silently disabled nothing before: Add stayed enabled and
+          then did nothing on click. Say it instead. */}
+      {!normalizeHex(hex) && (
+        <span className="pa-error">{L('badHex', 'Use a hex colour like #1A2B3C.', 'اكتب لون hex زي #1A2B3C.')}</span>
+      )}
       <span style={{ display: 'flex', gap: 8 }}>
-        <Button size="sm" onClick={add} disabled={!en.trim() || !id || duplicate}>
+        <Button size="sm" onClick={add} disabled={!en.trim() || !id || duplicate || !normalizeHex(hex)}>
           {L('add', 'Add', 'إضافة')}
         </Button>
         <Button size="sm" variant="outline" onClick={() => setOpen(false)}>
@@ -590,14 +675,18 @@ function ColorAdder({ onAdd, taken, L }) {
   )
 }
 
-function PhotoUploader({ busy, onUpload, L }) {
+function PhotoUploader({ busy, onUpload, L, setFormErrors }) {
   const inputRef = useRef(null)
+  const [inFlight, setInFlight] = useState(0)
 
   return (
     <>
-      <button type="button" className="pa-phototile pa-phototile--dashed" disabled={busy}
+      <button type="button" className="pa-phototile pa-phototile--dashed" disabled={busy || inFlight > 0}
         onClick={() => inputRef.current?.click()}>
-        {busy ? L('uploading', 'Uploading…', 'جاري الرفع…') : `+ ${L('addPhoto', 'Photo', 'صورة')}`}
+        {busy || inFlight > 0
+          ? L('uploading', 'Uploading…', 'جاري الرفع…')
+          : `+ ${L('addPhoto', 'Photo', 'صورة')}`}
+        {inFlight > 0 && <span className="pa-upload-count">{inFlight}</span>}
       </button>
       {/* One input, many files: the picker is one click but each file uploads
           on its own, so one failure does not lose the rest. */}
@@ -607,8 +696,21 @@ function PhotoUploader({ busy, onUpload, L }) {
         accept="image/*"
         multiple
         className="pa-sr"
-        onChange={(e) => {
-          for (const file of Array.from(e.target.files ?? [])) onUpload(file)
+        onChange={async (e) => {
+          const files = Array.from(e.target.files ?? [])
+          if (!files.length) return
+          setInFlight(files.length)
+          for (const file of files) {
+            try {
+              await onUpload(file)
+            } catch (e) {
+              // Per-file failure: surface the file name so the owner knows which one
+              console.error('Upload failed:', file.name, e)
+              setFormErrors({ _form: `${L('uploadFailed', 'Upload failed') ?? 'Upload failed'}: ${file.name}` })
+            } finally {
+              setInFlight((n) => Math.max(0, n - 1))
+            }
+          }
           e.target.value = ''
         }}
       />

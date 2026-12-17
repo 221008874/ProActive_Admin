@@ -52,12 +52,41 @@ describe('product validation messages', () => {
   })
 
   it('rejects an empty form and a form with no variants', () => {
-    expect(validateProduct({}, []).isValid).toBe(false)
+    // Empty form fails on title, slug, price, colors, sizes, images, variants
+    const empty = validateProduct({}, [])
+    expect(empty.isValid).toBe(false)
+    expect(empty.errors.title).toBe('Add a product name')
+    expect(empty.errors.slug).toBe('Add a URL slug, or an English name to generate one')
+    expect(empty.errors.price).toBe('Price must be greater than zero')
+    expect(empty.errors.colors).toBe('Add at least one colour')
+    expect(empty.errors.sizes).toBe('Add at least one size')
+    expect(empty.errors.images).toBe('Add at least one image')
+    expect(empty.errors.variants).toBe('Add at least one variant')
+
+    // Form with valid base but no variants fails on variants
     expect(validateProduct(base, []).errors.variants).toBe('Add at least one variant')
   })
 
   it('accepts a complete product', () => {
-    expect(validateProduct(base, variants).isValid).toBe(true)
+    const complete = { ...base, title: { en: 'Test', ar: 'اختبار' }, slug: 'test-product' }
+    expect(validateProduct(complete, variants).isValid).toBe(true)
+  })
+
+  it('live validation mirrors save-time slug generation instead of demanding one', () => {
+    // The editor leaves `slug` blank on purpose and saveProductWithStock derives
+    // it from the English title. Validating the raw field flagged every new
+    // product as "Add a URL slug" while the owner was still typing the name.
+    const form = { ...base, title: { en: 'Blue Cotton Shirt!', ar: '' }, slug: '' }
+    expect(validateEditorForm(form, { c1_M: 1 }).errors.slug).toBeUndefined()
+
+    // ...and an Arabic-only name cannot produce a slug, so it must still say so
+    // (an actionable message, not a silent pass that fails on save).
+    const arabicOnly = { ...base, title: { en: '', ar: 'قميص' }, slug: '' }
+    expect(validateEditorForm(arabicOnly, { c1_M: 1 }).errors.slug).toContain('URL slug')
+
+    // An explicit slug is still honoured and never overwritten by the title.
+    const explicit = { ...base, title: { en: 'Blue Shirt', ar: '' }, slug: 'custom-slug' }
+    expect(validateEditorForm(explicit, { c1_M: 1 }).errors.slug).toBeUndefined()
   })
 })
 
@@ -88,11 +117,13 @@ describe('a rejected save is always visible', () => {
 
 describe('validateEditorForm: the live pass the panel renders from', () => {
   // The editor holds its values as strings; the live pass must coerce exactly
-  // the way saveProductWithStock does, or the list the owner sees while typing
+  // the way saveProductWithStock does, so the list the owner sees while typing
   // disagrees with the list the service enforces on write.
   const form = {
     price: '100',
     compareAtPrice: '',
+    title: { en: 'Test', ar: 'اختبار' },
+    slug: 'test-product',
     colors: [{ id: 'c1' }],
     sizes: ['M'],
     images: [{ url: 'u', primary: true }]
@@ -123,10 +154,10 @@ describe('validateEditorForm: the live pass the panel renders from', () => {
   it('sees exactly the same keys the service will enforce on write', () => {
     // If this drifts, the banner lies: either it hides a real blocker or it
     // lists a field the save would have accepted.
-    const broken = { ...form, price: '0', colors: [], images: [] }
+    const broken = { ...form, title: { en: '', ar: '' }, slug: '', price: '0', colors: [], images: [] }
     const live = validateEditorForm(broken, {}).errors
     const service = validateProduct({
-      price: 0, compareAtPrice: null, colors: [], sizes: ['M'], images: []
+      price: 0, compareAtPrice: null, title: { en: '', ar: '' }, slug: '', colors: [], images: [], sizes: ['M']
     }, []).errors
     expect(Object.keys(live).sort()).toEqual(Object.keys(service).sort())
   })

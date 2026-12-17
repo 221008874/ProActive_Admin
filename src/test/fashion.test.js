@@ -90,6 +90,8 @@ describe('productLogic - computeDiscountPct', () => {
 describe('productLogic - validateProduct', () => {
   const ok = {
     price: 450,
+    title: { en: 'Test', ar: 'اختبار' },
+    slug: 'test-product',
     colors: [{ id: 'red' }],
     sizes: ['M'],
     images: [{ url: 'x' }]
@@ -115,9 +117,10 @@ describe('productLogic - validateProduct', () => {
   })
 
   it('requires colours, sizes, images and variants', () => {
-    const { errors, isValid } = validateProduct({ price: 450 }, [])
+    const { errors, isValid } = validateProduct({ price: 450, title: { en: '', ar: '' }, slug: '' }, [])
     expect(isValid).toBe(false)
-    expect(Object.keys(errors).sort()).toEqual(['colors', 'images', 'sizes', 'variants'])
+    // Check that all required fields are present (order doesn't matter)
+    expect(Object.keys(errors).sort()).toEqual(['colors', 'images', 'sizes', 'slug', 'title', 'variants'].sort())
   })
 
   it('rejects an oversized variant grid', () => {

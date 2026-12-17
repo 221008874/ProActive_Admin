@@ -108,7 +108,11 @@ if (useEmulator) {
     console.warn('[firebase] Emulators already connected for this page; skipping re-connect.')
   } else {
     connectAuthEmulator(auth, AUTH_EMULATOR_URL, { disableWarnings: true })
-    connectFirestoreEmulator(db, FIRESTORE_EMULATOR_URL)
+    // connectFirestoreEmulator takes (db, host, port), not a URL string - a full
+    // URL silently leaves the SDK pointed at the real project, so emulator mode
+    // logged in fine and then could not read a single document.
+    const fsEmu = FIRESTORE_EMULATOR_URL.replace(/^https?:\/\//, '').split(':')
+    connectFirestoreEmulator(db, fsEmu[0], Number(fsEmu[1]) || 8399)
     globalThis[key] = true
     console.warn('[firebase] Emulators connected (auth + firestore).')
   }

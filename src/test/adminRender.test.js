@@ -67,19 +67,23 @@ it('the sign-in page renders design-system markup', () => {
 it('the admin shell renders its sidebar, nav, email and sign-out', () => {
   const shell = renderToString(
     React.createElement(
-      AdminShell,
-      {
-        items: [
-          { key: 'products', label: 'Products', href: '#products', badge: 3, badgeTone: 'low' },
-          { key: 'orders', label: 'Orders', href: '#orders' }
-        ],
-        active: 'products',
-        email: 'admin@example.com',
-        onSignOut() {},
-        onNavigate() {},
-        labels: { signOut: 'Sign out', brand: 'Admin' }
-      },
-      React.createElement('div', { className: 'pa-content' }, 'body')
+      MemoryRouter,
+      { initialEntries: ['/dashboard/products'] },
+      React.createElement(
+        AdminShell,
+        {
+          items: [
+            { key: 'products', label: 'Products', href: '#products', badge: 3, badgeTone: 'low' },
+            { key: 'orders', label: 'Orders', href: '#orders' }
+          ],
+          active: 'products',
+          email: 'admin@example.com',
+          onSignOut() {},
+          onNavigate() {},
+          labels: { signOut: 'Sign out', brand: 'Admin' }
+        },
+        React.createElement('div', { className: 'pa-content' }, 'body')
+      )
     )
   )
   expect(shell).toContain('pa-side')

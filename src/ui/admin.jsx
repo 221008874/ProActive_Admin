@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { NavLink } from "react-router-dom";
 import { Count } from "./primitives";
 import { loc, stockLevel } from "./format";
 
@@ -19,10 +21,10 @@ export function AdminShell({ items, phoneItems, active, email, onSignOut, childr
           <small>{labels.brand ?? "Admin"}</small>
         </div>
         {items.map((it) => (
-          <a key={it.key} href={it.href} aria-current={active === it.key ? "page" : undefined}>
+          <NavLink key={it.key} to={it.href} aria-current={active === it.key ? "page" : undefined}>
             {it.label}
             {it.badge ? <Count n={it.badge} tone={it.badgeTone} large /> : null}
-          </a>
+          </NavLink>
         ))}
         <div className="pa-side__foot">
           <div className="pa-side__email" title={email ?? ""}>{email}</div>
@@ -36,10 +38,10 @@ export function AdminShell({ items, phoneItems, active, email, onSignOut, childr
       {phoneItems?.length > 0 && (
         <nav className="pa-side__phone" aria-label="Sections">
           {phoneItems.map((it) => (
-            <a key={it.key} href={it.href} aria-current={active === it.key ? "page" : undefined}>
+            <NavLink key={it.key} to={it.href} aria-current={active === it.key ? "page" : undefined}>
               {it.Icon ? <it.Icon width={22} height={22} /> : null}
               <span>{it.label}</span>
-            </a>
+            </NavLink>
           ))}
         </nav>
       )}
@@ -86,17 +88,49 @@ function Row({ color, sizes, stock, onChange, lang }) {
   return (
     <>
       <span className="pa-stock__row-label"><span className="pa-dot pa-dot--sm" style={{ "--sw": color.hex }} />{loc(color.name, lang)}</span>
-      {sizes.map((s) => {
-        const id = `${color.id}_${s}`;
-        const n = Number(stock[id] ?? 0);
-        return (
-          <input key={id} inputMode="numeric" pattern="[0-9]*" aria-label={`${loc(color.name, lang)} ${s} stock`}
-            value={stock[id] ?? 0} data-level={stockLevel(n)}
-            onChange={(e) => onChange(id, Math.max(0, parseInt(e.target.value.replace(/\D/g, "") || "0", 10)))} />
-        );
-      })}
+      {sizes.map((s) => (
+        <StockCell key={`${color.id}_${s}`} id={`${color.id}_${s}`} value={stock[`${color.id}_${s}`] ?? 0}
+          onChange={onChange} ariaLabel={`${loc(color.name, lang)} ${s} stock`} />
+      ))}
     </>
   );
+}
+
+/**
+ * One stock cell.
+ *
+ * The grid used to coerce the field to a number on every keystroke, so the
+ * moment an owner cleared a cell to retype it the value snapped to 0 - there was
+ * no way to blank a cell. The cell now keeps a local draft and commits on blur,
+ * so clearing it and typing a new number works. `data-level` still reflects the
+ * committed value, which is what the low/zero highlighting paints from.
+ */
+function StockCell({ id, value, onChange, ariaLabel }) {
+  const [draft, setDraft] = useState(() => stockDraft(value));
+  // Reset during render (React's documented pattern) instead of in an effect:
+  // re-syncing on every prop change through an effect causes a second render
+  // pass and lints as a cascading render.
+  const [lastValue, setLastValue] = useState(() => value);
+  if (value !== lastValue) {
+    setLastValue(value);
+    setDraft(stockDraft(value));
+  }
+
+  return (
+    <input inputMode="numeric" pattern="[0-9]*" aria-label={ariaLabel}
+      value={draft} data-level={stockLevel(Number(value))}
+      onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+        onBlur={() => {
+        const n = Math.max(0, parseInt(draft || "0", 10));
+        setDraft(n === 0 ? "" : String(n));
+        onChange(id, n);
+      }} />
+  );
+}
+
+/** Zero reads as an empty cell ("not set") rather than a typed 0. */
+function stockDraft(value) {
+  return value === 0 ? "" : String(value ?? "");
 }
 
 /** variants[] (Firestore subcollection) -> { "red_M": 3 } for the grid */

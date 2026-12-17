@@ -20,6 +20,7 @@ import {
   computeDenorm,
   computeDiscountPct,
   validateProduct,
+  resolveSlug,
   MAX_VARIANTS
 } from "./productLogic";
 
@@ -30,6 +31,8 @@ export {
   validateProduct,
   validateEditorForm,
   variantsFromGrid,
+  resolveSlug,
+  slugify,
   MAX_VARIANTS
 } from "./productLogic";
 
@@ -215,7 +218,7 @@ export async function saveProductWithStock({ product, stock }) {
     sizes: variantSizes,
     // An empty slug is generated from the English title, because the storefront
     // resolves /product/<slug> and two products cannot share one.
-    slug: (rest.slug || slugify(loc(rest.title, "en"))).toLowerCase(),
+    slug: resolveSlug({ slug: rest.slug, title: rest.title }),
     title: rest.title,
     price: Number(rest.price),
     compareAtPrice: rest.compareAtPrice == null ? null : Number(rest.compareAtPrice),
@@ -223,14 +226,6 @@ export async function saveProductWithStock({ product, stock }) {
   };
 
   return saveProduct(id, data, variants);
-}
-
-export function slugify(text) {
-  return String(text ?? "")
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
 }
 
 export { loc };

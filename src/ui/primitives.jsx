@@ -47,12 +47,20 @@ export function StatusPill({ status, label }) {
 }
 
 /** Label + input. Use `admin` for the lighter admin look. */
-export function Field({ id, label, hint, error, admin, className = "", ...input }) {
+export function Field({ id, label, hint, error, admin, required, className = "", ...input }) {
   return (
     <div className={`pa-field ${className}`}>
-      {label && <label className="pa-label" htmlFor={id}>{label}</label>}
+      {label && (
+        <label className="pa-label" htmlFor={id}>
+          {label}
+          {/* Nothing in the admin marked a field as required, so the owner could
+              not tell before pressing Save which fields a rejected save was
+              complaining about. */}
+          {required && <span className="pa-req" aria-hidden="true">*</span>}
+        </label>
+      )}
       <input id={id} className={`pa-input ${admin ? "pa-input--admin" : ""}`} aria-invalid={error ? "true" : undefined}
-        aria-describedby={error || hint ? `${id}-msg` : undefined} {...input} />
+        aria-describedby={error || hint ? `${id}-msg` : undefined} aria-required={required ? "true" : undefined} {...input} />
       {(error || hint) && <div id={`${id}-msg`} className={error ? "pa-error" : "pa-subtitle"}>{error || hint}</div>}
     </div>
   );

@@ -1,4 +1,4 @@
-// Orders — the queue an owner works through.
+﻿// Orders — the queue an owner works through.
 //
 // One table per status tab, one detail panel, and the transitions the order
 // lifecycle actually allows. The buttons come from a single table keyed by
@@ -48,7 +48,7 @@ export default function OrdersPage() {
 
   const [tab, setTab] = useState('pending')
   const [orders, setOrders] = useState([])
-  const [counts, setCounts] = useState({})
+  const [allOrders, setAllOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [selected, setSelected] = useState(null)
@@ -69,10 +69,7 @@ export default function OrdersPage() {
         fetchOrders()
       ])
       setOrders(list)
-      setCounts(all.reduce((acc, o) => {
-        acc[o.status] = (acc[o.status] ?? 0) + 1
-        return acc
-      }, {}))
+      setAllOrders(all)
     } catch (e) {
       console.error('Could not load orders:', e)
       setError(e)
@@ -94,6 +91,20 @@ export default function OrdersPage() {
       return hay.includes(q)
     })
   }, [orders, query, range])
+
+  // Counts come from the whole result set (the tab query only holds the tab the
+  // owner is looking at), scoped to the same date range as the list so a badge
+  // never promises rows the range filter would hide.
+  const tabCounts = useMemo(() => {
+    const since = rangeSince(range)
+    return allOrders.reduce((acc, o) => {
+      if (since && toMillis(o.createdAt) < since) return acc
+      // Cancelled and returned share one tab, so they share one badge.
+      const key = o.status === 'returned' ? 'cancelled' : o.status
+      acc[key] = (acc[key] ?? 0) + 1
+      return acc
+    }, {})
+  }, [allOrders, range])
 
   const act = async (order, action) => {
     setBusy(true)
@@ -154,7 +165,7 @@ export default function OrdersPage() {
           <button key={s} type="button" role="tab" aria-selected={tab === s}
             className="pa-statustab" onClick={() => { setTab(s); setSelected(null) }}>
             {orderStatusLabel(t, s)}
-            {counts[s] ? <span className="pa-statustab__count">{counts[s]}</span> : null}
+            {tabCounts[s] ? <span className="pa-statustab__count">{tabCounts[s]}</span> : null}
           </button>
         ))}
       </div>
@@ -181,10 +192,12 @@ export default function OrdersPage() {
                 <span role="columnheader">{t('total')}</span>
                 <span role="columnheader">{t('placed')}</span>
               </div>
-              {filtered.map((o) => (
+{filtered.map((o) => (
                 <div key={o.id} className={`pa-tr ${selected?.id === o.id ? 'pa-tr--selected' : ''}`}
-                  role="row" onClick={() => setSelected(o)}>
-                  <span role="cell"><b className="pa-ltr">{o.orderNumber ?? o.id.slice(-6)}</b></span>
+                  role="row" tabIndex={0} aria-selected={selected?.id === o.id}
+                  onClick={() => setSelected(o)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(o); } }}>
+                <span role="cell"><b className="pa-ltr">{o.orderNumber ?? o.id.slice(-6)}</b></span>
                   <span role="cell">
                     {o.customer?.name}
                     <br />

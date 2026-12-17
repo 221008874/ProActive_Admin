@@ -7,8 +7,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
-  Button, Checkbox, EmptyState, ErrorState, Field, IconClose, IconTrash, PageTitle,
-  Select, Skeleton, thumb, formatEGP
+  Button, Checkbox, EmptyState, ErrorState, Field, IconTrash, PageTitle,
+  Select, Skeleton, thumb, formatEGP, Dialog
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
@@ -217,28 +217,6 @@ export default function CategoriesPage() {
 
 /* -------------------------------------------------------------------------- */
 
-function Panel({ title, L, onClose, onSave, saving, children }) {
-  return (
-    <>
-      <div className="pa-sheet-backdrop" onClick={onClose} />
-      <aside className="pa-editor" role="dialog" aria-modal="true" aria-label={title}>
-        <header className="pa-editor__head">
-          <h2>{title}</h2>
-          <button type="button" className="pa-icon-btn" style={{ width: 44, height: 44 }}
-            aria-label={L('close', 'Close', 'إغلاق')} onClick={onClose}>
-            <IconClose width={22} height={22} />
-          </button>
-        </header>
-        <div className="pa-editor__body">{children}</div>
-        <footer className="pa-editor__foot">
-          <Button variant="outline" onClick={onClose} disabled={saving}>{L('cancel', 'Cancel', 'إلغاء')}</Button>
-          <Button onClick={onSave} disabled={saving}>{L('saving', 'Saving…', 'جاري الحفظ…')}</Button>
-        </footer>
-      </aside>
-    </>
-  )
-}
-
 function CategoryEditor({ category, categories, L, onClose, onSaved }) {
   const { t } = useLanguage()
   const toast = useToast()
@@ -265,7 +243,14 @@ function CategoryEditor({ category, categories, L, onClose, onSaved }) {
   }
 
   return (
-    <Panel title={category.isNew ? t('addCategory') : t('edit')} L={L} onClose={onClose} onSave={save} saving={saving}>
+    <Dialog open onClose={onClose} title={category.isNew ? t('addCategory') : t('edit')}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>{L('cancel', 'Cancel', 'إلغاء')}</Button>
+          <Button onClick={save} disabled={saving}>{L('saving', 'Saving…', 'جاري الحفظ…')}</Button>
+        </>
+      }
+    >
       <div className="pa-editor__row">
         <Field id="ce-en" label={t('nameEn')} admin value={nameEn} onChange={(e) => setNameEn(e.target.value)} />
         <Field id="ce-ar" label={t('nameAr')} admin dir="rtl" value={nameAr} onChange={(e) => setNameAr(e.target.value)} />
@@ -283,7 +268,7 @@ function CategoryEditor({ category, categories, L, onClose, onSaved }) {
         onChange={(e) => setImage(e.target.value)} />
       <Field id="ce-order" label={t('order')} type="number" admin value={order} onChange={(e) => setOrder(e.target.value)} />
       <Checkbox id="ce-active" label={t('active')} checked={active} onChange={setActive} />
-    </Panel>
+    </Dialog>
   )
 }
 
@@ -389,7 +374,14 @@ function CollectionEditor({ collection, L, onClose, onSaved }) {
   }
 
   return (
-    <Panel title={collection.isNew ? t('addCollection') : t('edit')} L={L} onClose={onClose} onSave={save} saving={saving}>
+    <Dialog open onClose={onClose} title={collection.isNew ? t('addCollection') : t('edit')}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>{L('cancel', 'Cancel', 'إلغاء')}</Button>
+          <Button onClick={save} disabled={saving}>{L('saving', 'Saving…', 'جاري الحفظ…')}</Button>
+        </>
+      }
+    >
       <div className="pa-editor__row">
         <Field id="co-en" label={t('nameEn')} admin value={titleEn} onChange={(e) => setTitleEn(e.target.value)} />
         <Field id="co-ar" label={t('nameAr')} admin dir="rtl" value={titleAr} onChange={(e) => setTitleAr(e.target.value)} />
@@ -462,6 +454,6 @@ function CollectionEditor({ collection, L, onClose, onSaved }) {
           )}
         </div>
       </div>
-    </Panel>
+    </Dialog>
   )
 }

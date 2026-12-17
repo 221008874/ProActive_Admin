@@ -9,6 +9,7 @@
 export * from "./format";
 export * from "./icons";
 export * from "./primitives";
+export * from "./dialog";
 export * from "./forms";
 export * from "./overlays";
 export * from "./states";

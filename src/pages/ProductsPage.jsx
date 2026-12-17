@@ -90,10 +90,13 @@ export default function ProductsPage() {
     [products]
   )
 
-  const onSaved = () => {
+  const onSaved = (id, action = 'saved') => {
     setEditing(null)
     setReload((n) => n + 1)
-    toast.show(t('productSaved') ?? 'Product saved')
+    toast.show(
+      t(action === 'archived' ? 'productArchived' : 'productSaved') ??
+        (action === 'archived' ? 'Product archived' : 'Product saved')
+    )
   }
 
   return (

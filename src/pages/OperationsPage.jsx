@@ -273,11 +273,11 @@ function SettingCell({ value, onSave, ariaLabel, savedLabel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  const commit = () => {
+  const commit = async () => {
     const next = Math.max(0, Number(draft) || 0);
     setDraft(String(next));
     if (next === Number(value ?? 0)) return;
-    onSave(next);
+    await onSave(next);
     setSaved(true);
   };
 

@@ -114,7 +114,12 @@ export function AdminLayout() {
     const path = location.pathname
     // Path format: /dashboard/overview, /dashboard/products, etc.
     const segments = path.split('/').filter(Boolean)
-    return segments[1] || 'overview'
+    const segment = segments[1] || 'overview'
+    // Map URL segments to nav keys
+    const segmentToKey = { overview: 'overview', products: 'products', orders: 'orders',
+      bills: 'bills', categories: 'categories', coupons: 'coupons', operations: 'operations',
+      'low-stock': 'lowStock' }
+    return segmentToKey[segment] || segment
   }, [location.pathname])
 
   useEffect(() => {

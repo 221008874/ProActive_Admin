@@ -1,4 +1,4 @@
-// Coupons — bulk generation, the table, and the printable A4 sheet.
+﻿// Coupons — bulk generation, the table, and the printable A4 sheet.
 //
 // A coupon's document id IS its code, so redemption is a getDoc rather than a
 // query, and two people cannot generate the same code. That is why the
@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Button, Checkbox, EmptyState, ErrorState, Field, IconClose, IconTrash, PageTitle, Select, Skeleton, StatusPill
+  Button, Checkbox, Dialog, EmptyState, ErrorState, Field, IconClose, IconTrash, PageTitle, Select, Skeleton, StatusPill
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
@@ -348,45 +348,40 @@ saving={savingEdit}
 function CouponEditDialog({ coupon, t, L, onClose, onSave, saving, editType, editValue, editMinOrder, editMaxUses, editExpiresInDays, editError, setEditType, setEditValue, setEditMinOrder, setEditMaxUses, setEditExpiresInDays }) {
   const valueLabel = editType === 'percent' ? `${t('value')} %` : t('value')
   return (
-    <>
-      <div className="pa-sheet-backdrop" onClick={onClose} />
-      <aside className="pa-editor" role="dialog" aria-modal="true" aria-label={t('editCoupon')}>
-        <header className="pa-editor__head">
-          <h2>{t('editCoupon')}</h2>
-          <button type="button" className="pa-icon-btn" style={{ width: 44, height: 44 }}
-            aria-label={L('close', 'Close', 'إغلاق')} onClick={onClose}>
-            <IconClose width={22} height={22} />
-          </button>
-        </header>
-        <div className="pa-editor__body">
-          <div className="pa-editor__row">
-            <Field id="ec-code" label={t('couponCode')} admin className="pa-ltr" value={coupon.code} readOnly />
-          </div>
-          <div className="pa-editor__row">
-            <Select id="ec-type" label={t('type')} value={editType} onChange={(e) => setEditType(e.target.value)}>
-              <option value="percent">{t('typePercent')}</option>
-              <option value="fixed">{t('typeFixed')}</option>
-            </Select>
-            <Field id="ec-value" label={valueLabel}
-              type="number" min="1" admin value={editValue} onChange={(e) => setEditValue(e.target.value)} />
-          </div>
-          <div className="pa-editor__row">
-            <Field id="ec-min" label={t('minimumOrder')} type="number" min="0" admin
-              value={editMinOrder} onChange={(e) => setEditMinOrder(e.target.value)} />
-            <Field id="ec-max" label={t('usesPerCode')} type="number" min="1" admin
-              value={editMaxUses} onChange={(e) => setEditMaxUses(e.target.value)} />
-          </div>
-          <Field id="ec-exp" label={`${t('expires')} (${t('optional')})`} type="number" min="1" admin
-            value={editExpiresInDays} onChange={(e) => setEditExpiresInDays(e.target.value)}
-            hint={L('expiresHint', 'Days from now. Blank means no expiry.', 'أيام من دلوقتي. فاضي يعني منتهيمش.')} />
-          {editError && <div className="pa-error" role="alert">{editError}</div>}
-        </div>
-        <footer className="pa-editor__foot">
-          <Button variant="outline" onClick={onClose}>{L('cancel', 'Cancel', 'إلغاء')}</Button>
-          <Button onClick={onSave} disabled={saving}>{saving ? L('saving', 'Saving…', 'جاري الحفظ…') : t('save')}</Button>
-        </footer>
-      </aside>
-    </>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('editCoupon')}
+      closeLabel={L('close', 'Close', '\u0625\u063a\u0644\u0627\u0642')}
+      footer={(
+        <>
+          <Button variant="outline" onClick={onClose}>{L('cancel', 'Cancel', '\u0625\u0644\u063a\u0627\u0621')}</Button>
+          <Button onClick={onSave} disabled={saving}>{saving ? L('saving', 'Saving\u2026', '\u062c\u0627\u0631\u064a \u0627\u0644\u062d\u0641\u0638\u2026') : t('save')}</Button>
+        </>
+      )}
+    >
+      <div className="pa-editor__row">
+        <Field id="ec-code" label={t('couponCode')} admin className="pa-ltr" value={coupon.code} readOnly />
+      </div>
+      <div className="pa-editor__row">
+        <Select id="ec-type" label={t('type')} value={editType} onChange={(e) => setEditType(e.target.value)}>
+          <option value="percent">{t('typePercent')}</option>
+          <option value="fixed">{t('typeFixed')}</option>
+        </Select>
+        <Field id="ec-value" label={valueLabel}
+          type="number" min="1" admin value={editValue} onChange={(e) => setEditValue(e.target.value)} />
+      </div>
+      <div className="pa-editor__row">
+        <Field id="ec-min" label={t('minimumOrder')} type="number" min="0" admin
+          value={editMinOrder} onChange={(e) => setEditMinOrder(e.target.value)} />
+        <Field id="ec-max" label={t('usesPerCode')} type="number" min="1" admin
+          value={editMaxUses} onChange={(e) => setEditMaxUses(e.target.value)} />
+      </div>
+      <Field id="ec-exp" label={`${t('expires')} (${t('optional')})`} type="number" min="1" admin
+        value={editExpiresInDays} onChange={(e) => setEditExpiresInDays(e.target.value)}
+        hint={L('expiresHint', 'Days from now. Blank means no expiry.', '\u0623\u064a\u0627\u0645 \u0645\u0646 \u062f\u0644\u0648\u0642\u062a\u064a. \u0641\u0627\u0636\u064a \u064a\u0639\u0646\u064a \u0645\u0646\u062a\u0647\u064a\u0645\u0634.')} />
+      {editError && <div className="pa-error" role="alert">{editError}</div>}
+    </Dialog>
   )
 }
 
