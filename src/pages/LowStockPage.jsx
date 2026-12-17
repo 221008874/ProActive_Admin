@@ -12,7 +12,7 @@ import { Link } from 'react-router-dom'
 import { collection, getDocs } from 'firebase/firestore'
 import { db } from '../services/firebase'
 import {
-  Button, EmptyState, ErrorState, PageTitle, Skeleton, StatusPill, StepperField, loc, thumb
+  EmptyState, ErrorState, IconCheck, PageTitle, Skeleton, StepperField, loc, thumb
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
@@ -130,41 +130,63 @@ export default function LowStockPage() {
       )}
 
       {!loading && !error && rows.length === 0 && (
-        <EmptyState
-          title={t('noLowStock')}
-          body={L('noLowStockBody', 'Every variant has more than two in stock.', 'كل قطعة فيها أكتر من اتنين.')}
-        />
+        <div className="pa-sectioncard" style={{ padding: 48 }}>
+          <EmptyState
+            icon={<IconCheck width={28} height={28} />}
+            title={t('noLowStock')}
+            body={L('noLowStockBody', 'Every variant has more than two in stock.', 'كل قطعة فيها أكتر من اتنين.')}
+          />
+        </div>
       )}
 
       {!loading && !error && rows.length > 0 && (
         <>
-          <div className="pa-lowstock__list">
-            {grouped.map((row) => (
-              <div className="pa-lowstockrow" key={`${row.productId}/${row.variantId}`}>
-                <span className="pa-thumb" style={row.image ? { backgroundImage: `url(${thumb(row.image, 120)})` } : undefined} aria-hidden="true" />
-                <span style={{ minWidth: 0, flex: '1 1 auto' }}>
-                  <span style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{loc(row.title, lang)}</span>
-                  <span className="pa-subtitle">
+          <div className="pa-tablebox">
+            <div className="pa-table pa-table--lowstock" role="table" aria-label={t('lowStock')}>
+              <div className="pa-tr pa-tr--head" role="row">
+                <span role="columnheader">{L('product', 'Product', 'المنتج')}</span>
+                <span role="columnheader">{L('variant', 'Variant', 'المقاس')}</span>
+                <span role="columnheader">{t('status')}</span>
+                <span role="columnheader">{L('restock', 'Restock', 'إعادة التخزين')}</span>
+                <span role="columnheader">{t('actions')}</span>
+              </div>
+              {grouped.map((row) => (
+                <div className="pa-tr" key={`${row.productId}/${row.variantId}`} role="row">
+                  <span role="cell" style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                    <span
+                      className="pa-thumb"
+                      style={{ flex: '0 0 40px', width: 40, height: 50, ...(row.image ? { backgroundImage: `url(${thumb(row.image, 120)})` } : {}) }}
+                      aria-hidden="true"
+                    />
+                    <span style={{ minWidth: 0, fontSize: 14, fontWeight: 600 }}>{loc(row.title, lang)}</span>
+                  </span>
+                  <span role="cell" style={{ fontSize: 14 }}>
+                    <span className="pa-dot pa-dot--sm" style={{ marginInlineEnd: 6, verticalAlign: 'middle' }} />
                     {loc(row.color ?? row.colorId, lang)} · {row.size}
                   </span>
-                </span>
-                <StatusPill
-                  status={row.stock === 0 ? 'cancelled' : 'pending'}
-                  label={row.stock === 0 ? t('soldOut') : L('lowN', `Low · ${row.stock} left`, `منخفض · باقي ${row.stock}`)}
-                />
-                <StepperField
-                  value={row.stock}
-                  onChange={(v) => adjust(row, v)}
-                  labels={{ dec: `${t('decrease')} ${row.size}`, inc: `${t('increase')} ${row.size}` }}
-                />
-                <Link className="pa-btn pa-btn--sm pa-btn--outline" to="/dashboard/products">
-                  {t('edit')}
-                </Link>
-              </div>
-            ))}
+                  <span role="cell">
+                    <span className={`pa-chip-status ${row.stock === 0 ? 'pa-chip-status--zero' : 'pa-chip-status--low'}`}>
+                      {row.stock === 0 ? t('soldOut') : L('lowN', `Low · ${row.stock} left`, `منخفض · باقي ${row.stock}`)}
+                    </span>
+                  </span>
+                  <span role="cell">
+                    <StepperField
+                      value={row.stock}
+                      onChange={(v) => adjust(row, v)}
+                      labels={{ dec: `${t('decrease')} ${row.size}`, inc: `${t('increase')} ${row.size}` }}
+                    />
+                  </span>
+                  <span role="cell">
+                    <Link className="pa-btn pa-btn--sm pa-btn--outline" to="/dashboard/products">
+                      {t('edit')}
+                    </Link>
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
           {rows.length > grouped.length && (
-            <p className="pa-subtitle" style={{ marginTop: 12 }}>
+            <p className="pa-subtitle">
               {L('showingFirst', 'Showing the 60 lowest of {n}', 'بنعرض ٦٠ الأقل من {n}')
                 .replace('{n}', rows.length)}
             </p>

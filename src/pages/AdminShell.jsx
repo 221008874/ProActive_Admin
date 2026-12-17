@@ -18,7 +18,7 @@ import { useAuth } from '../context/AuthContext'
 import { useLanguage } from '../context/LanguageContext'
 import { AdminShell, OfflineBanner } from '../ui'
 import { NAV, PHONE_TABS, hrefFor } from '../config/nav'
-import { IconBag, IconMenu, IconPlus, IconShop } from '../ui'
+import { IconChevron, IconHanger, IconMenu, IconReceipt, IconTicket } from '../ui'
 
 /** Badges for the sidebar: pending orders and low-stock variants. */
 function useNavBadges() {
@@ -100,11 +100,11 @@ export function RequireAdmin({ children }) {
 }
 
 /** The four phone tabs: the sections an owner touches on a delivery run. */
-const PHONE_ICONS = { orders: IconBag, products: IconShop, coupons: IconPlus, more: IconMenu }
+const PHONE_ICONS = { orders: IconReceipt, products: IconHanger, coupons: IconTicket, more: IconMenu }
 
 export function AdminLayout() {
   const { currentUser } = useAuth()
-  const { t } = useLanguage()
+  const { t, lang, toggleLanguage } = useLanguage()
   const { badges, failed } = useNavBadges()
   const [offline, setOffline] = useState(!navigator.onLine)
   const location = useLocation()
@@ -149,7 +149,15 @@ export function AdminLayout() {
       active={active}
       email={currentUser?.email}
       onSignOut={() => signOut(auth)}
-      labels={{ signOut: t('signOut'), brand: t('admin') }}
+      onToggleLang={toggleLanguage}
+      labels={{
+        signOut: t('signOut'),
+        brand: t('admin'),
+        nav: t('adminNav'),
+        lang: lang === 'ar' ? 'English' : 'العربية',
+        themeDark: t('themeDark'),
+        themeLight: t('themeLight')
+      }}
     >
       {/* Offline: writes will fail, so say so before the owner types a form. */}
       {offline && <OfflineBanner message={t('offline') ?? 'You are offline.'} />}
@@ -166,17 +174,36 @@ export function AdminLayout() {
 /** "More": the sections a phone hides behind its fourth tab. */
 export function MorePage() {
   const { t } = useLanguage()
+  const { currentUser } = useAuth()
   const hidden = NAV.filter((n) => !PHONE_TABS.includes(n.key))
 
   return (
-    <div style={{ padding: 16 }}>
-      <h1 style={{ fontSize: 24, marginBottom: 16 }}>{t('more')}</h1>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <h1 style={{ fontSize: 32, lineHeight: '36px' }}>{t('more')}</h1>
+      <nav
+        aria-label={t('adminNav')}
+        style={{ borderBlock: '1px solid var(--pa-line)', display: 'flex', flexDirection: 'column' }}
+      >
         {hidden.map((n) => (
-          <NavLink key={n.key} to={hrefFor(n)} className="pa-drawer__row">
-            {t(n.labelKey)}
+          <NavLink
+            key={n.key}
+            to={hrefFor(n)}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+              minHeight: 56, padding: '8px 0', borderBottom: '1px solid var(--pa-line)',
+              color: 'var(--pa-ink)', textDecoration: 'none', fontWeight: 600
+            }}
+          >
+            <span>{t(n.labelKey)}</span>
+            <IconChevron dir="right" width={20} height={20} />
           </NavLink>
         ))}
+      </nav>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 16 }}>
+        <p className="pa-subtitle" dir="ltr">{currentUser?.email}</p>
+        <button type="button" className="pa-btn pa-btn--outline" onClick={() => signOut(auth)}>
+          {t('signOut')}
+        </button>
       </div>
     </div>
   )

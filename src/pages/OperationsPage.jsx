@@ -149,63 +149,75 @@ export default function OperationsPage() {
 
       {!loading && !error && settings && (
         <>
-          {/* Publishing is on demand, not only on the 04:00 schedule: after
-              editing a product the shop keeps serving the old snapshot until
-              something rebuilds it, and a wrong price reaching a customer is
-              not something to discover the next morning. */}
-          <section className="pa-block" style={{ border: '1px solid var(--pa-ink)', marginBottom: 24 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <h2 style={{ fontSize: 18 }}>{t('catalogue')}</h2>
-                <p className="pa-subtitle" style={{ maxWidth: 560 }}>
-                  {L('catalogueExplain',
-                    'The shop reads a pre-built catalogue. Rebuild it after adding or editing a product so the storefront shows the change immediately.',
-                    'المتجر بيقرأ نسخة جاهزة من الكتالوج. اعمل تحديث بعد إضافة أو تعديل منتج عشان المتجر يظهر التغيير فوراً.')}
-                </p>
+          <div className="pa-split pa-split--2-1">
+            <section className="pa-sectioncard">
+              <div className="pa-sectioncard__head">
+                <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('storeSettings')}</h2>
               </div>
-              <Button onClick={publishCatalog} disabled={publishing}>
-                {publishing ? t('publishing') : t('publishChanges')}
-              </Button>
-            </div>
-          </section>
+              <div className="pa-sectioncard__body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div className="pa-editor__row">
+                  <Field
+                    id="fs-threshold"
+                    label={t('freeShippingFrom')}
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={freeShippingThreshold}
+                    onChange={(e) => setFreeShippingThreshold(e.target.value)}
+                    suffix="ج.م"
+                  />
+                  <Field
+                    id="whatsapp-number"
+                    label={t('whatsappNumber')}
+                    type="tel"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    inputMode="tel"
+                    dir="ltr"
+                  />
+                </div>
+                <p className="pa-subtitle">
+                  {L('settingsLabels', 'Free shipping threshold, and the WhatsApp number shown to customers.',
+                    'حد الشحن المجاني، ورقم الواتساب اللي بيظهر للعملاء.')}
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Button onClick={saveStoreSettings} disabled={savingSettings}>
+                    {savingSettings ? L('saving', 'Saving…', 'جاري الحفظ…') : t('saveSettings')}
+                  </Button>
+                </div>
+              </div>
+            </section>
 
-          <section className="pa-block" style={{ border: '1px solid var(--pa-ink)' }}>
-            <h2 style={{ fontSize: 18, marginBottom: 16 }}>{t('storeSettings')}</h2>
-            <div className="pa-editor__row">
-              <Field
-                id="fs-threshold"
-                label={t('freeShippingFrom')}
-                type="number"
-                min="0"
-                step="1"
-                value={freeShippingThreshold}
-                onChange={(e) => setFreeShippingThreshold(e.target.value)}
-                suffix="ج.م"
-              />
-              <Field
-                id="whatsapp-number"
-                label={t('whatsappNumber')}
-                type="tel"
-                value={whatsapp}
-                onChange={(e) => setWhatsapp(e.target.value)}
-                inputMode="tel"
-                dir="ltr"
-              />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-              <Button onClick={saveStoreSettings} disabled={savingSettings}>
-                {savingSettings ? L('saving', 'Saving…', 'جاري الحفظ…') : t('saveSettings')}
-              </Button>
-            </div>
-            <p className="pa-subtitle" style={{ marginTop: 8 }}>
-              {L('settingsLabels', 'Free shipping threshold, and the WhatsApp number shown to customers.',
-                'حد الشحن المجاني، ورقم الواتساب اللي بيظهر للعملاء.')}
-            </p>
-          </section>
+            {/* Publishing is on demand, not only on the 04:00 schedule: after
+                editing a product the shop keeps serving the old snapshot until
+                something rebuilds it, and a wrong price reaching a customer is
+                not something to discover the next morning. */}
+            <section className="pa-sectioncard pa-sectioncard--stone">
+              <div style={{
+                padding: 24, height: '100%', display: 'flex', flexDirection: 'column',
+                justifyContent: 'space-between', gap: 16
+              }}>
+                <div>
+                  <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('catalogue')}</h2>
+                  <p className="pa-subtitle" style={{ marginTop: 4 }}>
+                    {L('catalogueExplain',
+                      'The shop reads a pre-built catalogue. Rebuild it after adding or editing a product so the storefront shows the change immediately.',
+                      'المتجر بيقرأ نسخة جاهزة من الكتالوج. اعمل تحديث بعد إضافة أو تعديل منتج عشان المتجر يظهر التغيير فوراً.')}
+                  </p>
+                </div>
+                <Button onClick={publishCatalog} disabled={publishing} block>
+                  {publishing ? t('publishing') : t('publishChanges')}
+                </Button>
+              </div>
+            </section>
+          </div>
 
-          <section>
-            <h2 style={{ fontSize: 18, margin: '24px 0 10px' }}>{t('governorates')}</h2>
-            <div className="pa-tablebox">
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="pa-railtitle">
+              <h2>{t('governorates')}</h2>
+              <span className="pa-subtitle">{L('editsSaveOnBlur', 'Edits save on blur', 'التعديلات تُحفظ عند مغادرة الحقل')}</span>
+            </div>
+            <div className="pa-tablebox pa-tablebox--scroll">
               <div className="pa-table pa-table--govs" role="table" aria-label={t('governorates')}>
                 <div className="pa-tr pa-tr--head" role="row">
                   <span role="columnheader">{t('governorateName')}</span>

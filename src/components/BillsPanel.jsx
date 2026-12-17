@@ -14,7 +14,7 @@ import { collectionGroup, getDocs, limit, orderBy, query } from 'firebase/firest
 import { db } from '../services/firebase'
 import { storeApi } from '../services/storeApi'
 import { useLanguage } from '../context/LanguageContext'
-import { StatusPill } from '../ui'
+import { StatusPill, IconSearch } from '../ui'
 
 const PAGE_SIZE = 50
 
@@ -84,6 +84,7 @@ export default function BillsPanel() {
   const [error, setError] = useState(null)
   const [search, setSearch] = useState('')
   const [busyId, setBusyId] = useState(null)
+  const [selectedKey, setSelectedKey] = useState(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -180,107 +181,178 @@ export default function BillsPanel() {
     }
   }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="pa-tablebox">
-        <div className="pa-pdp__label">
-          {t('billsTitle')} <span className="pa-count">{visible.length}</span>
-        </div>
-        <div className="pa-subtitle" style={{ marginBottom: 10 }}>
-          {t('billsSubtitle')}
-        </div>
+  // The first bill is previewed until the owner picks another row, so the
+  // right-hand panel is never an empty box on a healthy list.
+  const selectedKeyResolved = selectedKey ?? (visible[0] ? `${visible[0].orderId}-${visible[0].id}` : null)
+  const selected = visible.find((d) => `${d.orderId}-${d.id}` === selectedKeyResolved) ?? null
+  const selectedFailed = selected ? selected.status !== 'ready' : false
 
-        <input
-          className="pa-input"
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('search')}
-          aria-label={t('search')}
-        />
+  return (
+    <div className="pa-split pa-split--7-5">
+      <section className="pa-sectioncard">
+        <div className="pa-sectioncard__head">
+          <div>
+            <h2 style={{ fontSize: 20, lineHeight: '26px' }}>
+              {t('billsTitle')} <span className="pa-count">{visible.length}</span>
+            </h2>
+            <p className="pa-subtitle">{t('billsSubtitle')}</p>
+          </div>
+          <div className="pa-searchbox" style={{ minWidth: 200 }}>
+            <IconSearch width={18} height={18} />
+            <input
+              className="pa-input pa-input--admin"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t('search')}
+              aria-label={t('search')}
+            />
+          </div>
+        </div>
 
         {error && (
-          <div className="pa-callout" style={{ marginTop: 12 }} role="alert">
+          <div className="pa-callout pa-callout--error" style={{ margin: 16 }} role="alert">
             <b>{t(ERROR_MESSAGE_KEY[error] ?? 'error')}</b>
           </div>
         )}
 
-        {loading ? (
-          <div className="pa-subtitle" style={{ marginTop: 12 }}>
-            {t('billsLoading')}
+        <div className="pa-tablebox" style={{ border: 0, borderRadius: 0 }}>
+          {loading ? (
+            <div className="pa-subtitle" style={{ padding: 24 }}>
+              {t('billsLoading')}
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="pa-callout" style={{ margin: 16 }}>
+              <b>{t('billsNone')}</b>
+            </div>
+          ) : (
+            <table className="pa-table pa-table--bills">
+              <thead>
+                <tr className="pa-tr pa-tr--head">
+                  <th>{t('billsColOrder')}</th>
+                  <th>{t('billsColCustomer')}</th>
+                  <th>{t('billsColDate')}</th>
+                  <th>{t('billsColStatus')}</th>
+                  <th>{t('billsColActions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((doc) => {
+                  const failed = doc.status !== 'ready'
+                  const busy = busyId === doc.id
+                  const key = `${doc.orderId}-${doc.id}`
+                  const selected = selectedKeyResolved === key
+                  return (
+                    <tr
+                      key={key}
+                      className="pa-tr"
+                      aria-selected={selected}
+                      onClick={() => setSelectedKey(key)}
+                      style={selected ? { background: 'var(--pa-stone)', cursor: 'pointer' } : { cursor: 'pointer' }}
+                    >
+                      <td style={{ direction: 'ltr', unicodeBidi: 'embed', fontWeight: 700 }}>
+                        {doc.orderNumber ?? '—'}
+                        <div className="pa-subtitle">{formatBytes(doc.bytes)}</div>
+                      </td>
+                      <td>{doc.customerName ?? '—'}</td>
+                      <td className="pa-subtitle">{formatWhen(doc.uploadedAt)}</td>
+                      <td>
+                        <StatusPill
+                          status={failed ? 'cancelled' : 'delivered'}
+                          label={failed ? t('billsStatusFailed') : t('billsStatusReady')}
+                        />
+                      </td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {!failed && (
+                            <>
+                              <button
+                                type="button"
+                                className="pa-btn pa-btn--admin pa-btn--sm"
+                                disabled={busy}
+                                onClick={() => view(doc)}
+                              >
+                                {t('billsView')}
+                              </button>
+                              <button
+                                type="button"
+                                className="pa-btn pa-btn--outline pa-btn--sm"
+                                disabled={busy}
+                                onClick={() => download(doc)}
+                              >
+                                {t('billsDownload')}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            className="pa-btn pa-btn--outline pa-btn--sm"
+                            disabled={busy}
+                            onClick={() => retry(doc)}
+                            title={failed ? t('billsFailedRow') : undefined}
+                          >
+                            {t('billsRetry')}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      {/* The bytes are the archived PDF, so the panel previews what the index
+          knows about the document (order, customer, date, size, archive state)
+          and hands the PDF itself to View / Download. */}
+      <aside className="pa-sectioncard pa-sectioncard--stone">
+        <div className="pa-sectioncard__head" style={{ alignItems: 'flex-start' }}>
+          <div>
+            <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('billsTitle')}</h2>
+            <p className="pa-subtitle">{t('billsColStatus')}</p>
           </div>
-        ) : visible.length === 0 ? (
-          <div className="pa-callout" style={{ marginTop: 12 }}>
-            <b>{t('billsNone')}</b>
-          </div>
-        ) : (
-          <table className="pa-table" style={{ marginTop: 12 }}>
-            <thead>
-              <tr className="pa-tr pa-tr--head">
-                <th>{t('billsColOrder')}</th>
-                <th>{t('billsColCustomer')}</th>
-                <th>{t('billsColDate')}</th>
-                <th>{t('billsColSize')}</th>
-                <th>{t('billsColStatus')}</th>
-                <th>{t('billsColActions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((doc) => {
-                const failed = doc.status !== 'ready'
-                const busy = busyId === doc.id
-                return (
-                  <tr key={`${doc.orderId}-${doc.id}`} className="pa-tr">
-                    <td style={{ direction: 'ltr', unicodeBidi: 'embed', fontWeight: 700 }}>{doc.orderNumber ?? '—'}</td>
-                    <td>{doc.customerName ?? '—'}</td>
-                    <td>{formatWhen(doc.uploadedAt)}</td>
-                    <td>{formatBytes(doc.bytes)}</td>
-                    <td>
-                      <StatusPill
-                        status={failed ? 'cancelled' : 'delivered'}
-                        label={failed ? t('billsStatusFailed') : t('billsStatusReady')}
-                      />
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {!failed && (
-                          <>
-                            <button
-                              type="button"
-                              className="pa-btn pa-btn--admin pa-btn--sm"
-                              disabled={busy}
-                              onClick={() => view(doc)}
-                            >
-                              {t('billsView')}
-                            </button>
-                            <button
-                              type="button"
-                              className="pa-btn pa-btn--outline pa-btn--sm"
-                              disabled={busy}
-                              onClick={() => download(doc)}
-                            >
-                              {t('billsDownload')}
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className="pa-btn pa-btn--outline pa-btn--sm"
-                          disabled={busy}
-                          onClick={() => retry(doc)}
-                          title={failed ? t('billsFailedRow') : undefined}
-                        >
-                          {t('billsRetry')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+          {selected && !selectedFailed && (
+            <button type="button" className="pa-btn pa-btn--sm" onClick={() => download(selected)}>
+              {t('billsDownload')}
+            </button>
+          )}
+        </div>
+        <div className="pa-sectioncard__body">
+          {!selected ? (
+            <p className="pa-subtitle">{t('billsNone')}</p>
+          ) : (
+            <div className="pa-invoice">
+              <div className="pa-invoice__head">
+                <div>
+                  <p className="pa-display" style={{ fontWeight: 700, letterSpacing: '.02em' }}>PROACTIVE FASHION</p>
+                  <p className="pa-subtitle">Egypt (EGP)</p>
+                </div>
+                <div style={{ textAlign: 'end' }}>
+                  <p style={{ fontWeight: 700, fontSize: 14 }}>{t('billsTitle')}</p>
+                  <p className="pa-subtitle pa-ltr">{selected.orderNumber ?? selected.orderId ?? '—'}</p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                <span className="pa-subtitle">{selected.customerName ?? '—'}</span>
+                <span className="pa-subtitle">{formatWhen(selected.uploadedAt)}</span>
+              </div>
+              <div className="pa-summary" style={{ padding: 0 }}>
+                <div className="pa-summary__row">
+                  <span>{t('billsColSize')}</span>
+                  <span>{formatBytes(selected.bytes)}</span>
+                </div>
+                <div className="pa-summary__row">
+                  <span>{t('billsColStatus')}</span>
+                  <span>{selectedFailed ? t('billsStatusFailed') : t('billsStatusReady')}</span>
+                </div>
+              </div>
+              <p className="pa-subtitle">{t('billsSubtitle')}</p>
+            </div>
+          )}
+        </div>
+      </aside>
     </div>
   )
 }

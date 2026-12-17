@@ -44,6 +44,9 @@ export const ar = {
   lowStock: 'مخزون منخفض',
   signOut: 'تسجيل الخروج',
   more: 'المزيد',
+  adminNav: 'التنقل الرئيسي',
+  themeDark: 'الوضع الداكن',
+  themeLight: 'الوضع الفاتح',
 
   // Auth
   signInTitle: 'تسجيل الدخول',
@@ -349,6 +352,9 @@ export const en = {
   lowStock: 'Low stock',
   signOut: 'Sign out',
   more: 'More',
+  adminNav: 'Admin navigation',
+  themeDark: 'Dark theme',
+  themeLight: 'Light theme',
 
   // Auth
   signInTitle: 'Sign in',

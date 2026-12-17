@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Button, Checkbox, Dialog, EmptyState, ErrorState, Field, IconClose, IconTrash, PageTitle, Select, Skeleton, StatusPill
+  Button, Checkbox, Dialog, EmptyState, ErrorState, Field, IconClose, IconQr, IconTrash, PageTitle, Select, Skeleton, StatusPill
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
@@ -161,12 +161,19 @@ export default function CouponsPage() {
 
   return (
     <div className="pa-coupons">
-      <PageTitle title={t('coupons')} />
+      <PageTitle
+        title={t('coupons')}
+        subtitle={L('couponsSubtitle', 'Bulk-generate discount codes and print A4 QR redemption cards.',
+          'ولّد أكواد خصم بالجملة واطبع كروت QR على ورق A4.')}
+      />
 
-      <div className="pa-cols">
-        <section className="pa-formcol">
-          <div className="pa-block" style={{ border: '1px solid var(--pa-ink)' }}>
-            <h2 style={{ fontSize: 18, marginBottom: 8 }}>{t('createCoupons')}</h2>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <div className="pa-split pa-split--5-7">
+        <section className="pa-sectioncard">
+          <div className="pa-sectioncard__head">
+            <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('createCoupons')}</h2>
+          </div>
+          <div className="pa-sectioncard__body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
             <div className="pa-editor__row">
               <Field id="c-count" label={t('howMany')} type="number" min="1" max="100" admin
@@ -200,20 +207,27 @@ export default function CouponsPage() {
             {formError && <div className="pa-error" role="alert">{formError}</div>}
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Button onClick={generate} disabled={busy}>
+              <Button onClick={generate} disabled={busy} block>
                 {busy ? L('generating', 'Generating…', 'جاري الإنشاء…')
                   : (t('generateCodes') ?? 'Generate').replace('{count}', count)}
               </Button>
-              <Button variant="outline" onClick={() => couponSheetPdf(printable, lang)} disabled={printable.length === 0}>
-                {t('exportA4Sheet')}
-              </Button>
             </div>
           </div>
+        </section>
 
           {/* One A4 sheet as six tiles, each with its QR. What the owner will
               actually hand out, visible before it is printed. */}
-          <div className="pa-block">
-            <h3 style={{ fontSize: 16, marginBottom: 8 }}>{t('a4Preview')}</h3>
+          <section className="pa-sectioncard pa-sectioncard--stone">
+            <div className="pa-sectioncard__head" style={{ alignItems: 'flex-start' }}>
+              <div>
+                <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('a4Preview')}</h2>
+                <p className="pa-subtitle">{t('qrEncodes')}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => couponSheetPdf(printable, lang)} disabled={printable.length === 0}>
+                {t('exportA4Sheet')}
+              </Button>
+            </div>
+            <div className="pa-sectioncard__body">
             {printable.length === 0
               ? <span className="pa-subtitle">{L('noCodes', 'Generate some codes to preview them here.', 'ولّد أكواد عشان تشوفها هنا.')}</span>
               : (
@@ -221,24 +235,26 @@ export default function CouponsPage() {
                   <div className="pa-sheetpreview">
                     {printable.map((c) => (
                       <div key={c.code} className="pa-coupontile">
-                        <span className="pa-subtitle" style={{ fontSize: 10 }}>{t('couponCode')}</span>
-                        <b className="pa-coupontile__code">{c.code}</b>
-                        <span className="pa-coupontile__off">
-                          {c.type === 'percent' ? `${c.value}% ${t('off').toLowerCase()}` : `${c.value} EGP ${t('off').toLowerCase()}`}
-                        </span>
+                        <div>
+                          <p className="pa-coupontile__off">
+                            {c.type === 'percent' ? `${c.value}% ${t('off').toLowerCase()}` : `${c.value} EGP ${t('off').toLowerCase()}`}
+                          </p>
+                          <b className="pa-coupontile__code pa-ltr">{c.code}</b>
+                        </div>
+                        <IconQr width={32} height={32} aria-hidden="true" />
                       </div>
                     ))}
                   </div>
                   <p className="pa-subtitle" style={{ marginTop: 8 }}>
-                    {t('qrEncodes')}{' '}
                     <bdi className="pa-ltr">{`${window.location.origin}/coupon/${printable[0].code}`}</bdi>
                   </p>
                 </>
               )}
-          </div>
-        </section>
+            </div>
+          </section>
+        </div>
 
-        <section className="pa-listcol">
+        <section>
           {loading && <CouponsSkeleton />}
 
           {!loading && error && (

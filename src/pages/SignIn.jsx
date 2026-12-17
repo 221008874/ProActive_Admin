@@ -41,58 +41,58 @@ export default function SignIn() {
   }
 
   return (
-    <main className="pa-container" style={{ paddingBlock: 64, maxWidth: 440, position: 'relative' }}>
-      <button
-        type="button"
-        onClick={toggleLanguage}
-        aria-label={t('signIn')}
-        style={{
-          position: 'absolute', top: 16, insetInlineEnd: 16,
-          background: 'transparent', border: '1.5px solid var(--pa-ink)', color: 'var(--pa-ink)',
-          minHeight: 'var(--pa-tap)', padding: '0 12px', font: '700 13px var(--pa-font-body)', cursor: 'pointer'
-        }}
-      >
-        {lang === 'ar' ? 'English' : 'العربية'}
-      </button>
-
-      <div style={{ textAlign: 'center', marginBottom: 24 }}>
-        <div className="pa-logo" style={{ fontSize: 26 }}>PROACTIVE</div>
-        <div className="pa-subtitle">{t('admin')}</div>
+    <main className="pa-auth">
+      <div className="pa-auth__bar">
+        <span aria-hidden="true" />
+        <button type="button" className="pa-btn pa-btn--outline pa-btn--compact" onClick={toggleLanguage}>
+          {lang === 'ar' ? 'English' : 'العربية'}
+        </button>
       </div>
 
-      <div className="pa-block">
-        <h1 style={{ fontSize: 22 }}>{t('signInTitle')}</h1>
-        <p className="pa-subtitle">{t('signInSubtitle')}</p>
+      <div className="pa-auth__col">
+        <div className="pa-auth__brand">
+          <div className="pa-logo">PROACTIVE</div>
+          <small>{t('admin')}</small>
+        </div>
 
-        {error && (
-          <div className="pa-callout pa-callout--error" role="alert">{error}</div>
-        )}
+        <section className="pa-auth__card">
+          <header style={{ marginBottom: 24 }}>
+            <h1 style={{ fontSize: 28, lineHeight: '32px' }}>{t('signInTitle')}</h1>
+            <p className="pa-subtitle" style={{ marginTop: 4 }}>{t('signInSubtitle')}</p>
+          </header>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <Field
-            id="si-email"
-            label={t('email')}
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@yourstore.com"
-            admin
-            required
-          />
-          <Field
-            id="si-password"
-            label={t('password')}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            admin
-            required
-          />
-          <Button type="submit" className="pa-btn--admin pa-btn--block" disabled={loading}>
-            {loading ? t('signingIn') : t('signIn')}
-          </Button>
-        </form>
+          {error && (
+            <div className="pa-callout pa-callout--error" role="alert" style={{ marginBottom: 24 }}>
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <Field
+              id="si-email"
+              label={t('email')}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="owner@proactivefashion.eg"
+              autoComplete="email"
+              required
+            />
+            <Field
+              id="si-password"
+              label={t('password')}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              autoComplete="current-password"
+              required
+            />
+            <Button type="submit" size="lg" block disabled={loading}>
+              {loading ? t('signingIn') : t('signIn')}
+            </Button>
+          </form>
+        </section>
       </div>
     </main>
   )

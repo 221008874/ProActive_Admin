@@ -1,46 +1,98 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { Count } from "./primitives";
 import { loc, stockLevel } from "./format";
 
+const THEME_KEY = "theme";
+
+/**
+ * Dark theme flag, persisted and applied to <html data-theme>.
+ *
+ * tokens.css already defines the dark values under :root[data-theme="dark"], so
+ * the only job here is remembering the choice and flipping the attribute. The
+ * effect is where it happens so server rendering (tests) never touches the DOM.
+ */
+function useTheme() {
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    } catch {
+      return "light"; // private mode
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* private mode: the theme still applies for this session */
+    }
+  }, [theme]);
+  return [theme, () => setTheme((t) => (t === "dark" ? "light" : "dark"))];
+}
+
 /**
  * Admin layout: black sidebar on desktop, bottom bar on phones, content on the right.
  *
- * items:      [{ key, label, href, badge?, badgeTone? }] — the full sidebar.
- * phoneItems: [{ key, label, href, Icon }] — the four tabs shown on a phone.
+ * items:      [{ key, label, href, badge?, badgeTone? }] – the full sidebar.
+ * phoneItems: [{ key, label, href, Icon }] – the four tabs shown on a phone.
  *             When given, CSS folds the sidebar into this bar below 768px.
  * active/badges are supplied by the caller, but an item rendered as a router
  * NavLink sets aria-current itself, so `active` is only a fallback.
  */
-export function AdminShell({ items, phoneItems, active, email, onSignOut, children, labels = {} }) {
+export function AdminShell({ items, phoneItems, active, email, onSignOut, onToggleLang, children, labels = {} }) {
+  const [theme, toggleTheme] = useTheme();
+  const langLabel = labels.lang ?? "العربية";
+
   return (
     <div className="pa-shell">
       <aside className="pa-side">
-        <div className="pa-side__brand">
-          <div className="pa-logo">PROACTIVE</div>
-          <small>{labels.brand ?? "Admin"}</small>
+        <div className="pa-side__top">
+          <div className="pa-side__brand">
+            <div className="pa-logo">PROACTIVE</div>
+            <small>{labels.brand ?? "Admin"}</small>
+          </div>
+          <nav aria-label={labels.nav ?? "Admin navigation"} className="pa-side__nav">
+            {items.map((it) => (
+              <NavLink key={it.key} to={it.href} aria-current={active === it.key ? "page" : undefined}>
+                <span>{it.label}</span>
+                {it.badge ? <Count n={it.badge} tone={it.badgeTone} large /> : null}
+              </NavLink>
+            ))}
+          </nav>
         </div>
-        {items.map((it) => (
-          <NavLink key={it.key} to={it.href} aria-current={active === it.key ? "page" : undefined}>
-            {it.label}
-            {it.badge ? <Count n={it.badge} tone={it.badgeTone} large /> : null}
-          </NavLink>
-        ))}
         <div className="pa-side__foot">
           <div className="pa-side__email" title={email ?? ""}>{email}</div>
-          <a href="#signout" onClick={(e) => { e.preventDefault(); onSignOut?.(); }}>
-            {labels.signOut ?? "Sign out"}
-          </a>
+          <div className="pa-side__footrow">
+            <a href="#signout" onClick={(e) => { e.preventDefault(); onSignOut?.(); }}>
+              {labels.signOut ?? "Sign out"}
+            </a>
+            <button type="button" className="pa-langtoggle" onClick={onToggleLang}>{langLabel}</button>
+          </div>
+          <div className="pa-side__footrow">
+            <button type="button" className="pa-langtoggle" onClick={toggleTheme}>
+              {theme === "dark" ? (labels.themeLight ?? "Light theme") : (labels.themeDark ?? "Dark theme")}
+            </button>
+          </div>
         </div>
       </aside>
 
-      {/* Phone: the same nav, four items, fixed to the bottom. */}
+      {/* Phone: brand header + the same nav, four items, fixed to the bottom. */}
+      <header className="pa-phonehead">
+        <div className="pa-phonehead__brand">
+          <span className="pa-logo">PROACTIVE</span>
+          <small>{labels.brand ?? "Admin"}</small>
+        </div>
+        <button type="button" className="pa-phonehead__lang" onClick={onToggleLang}>{langLabel}</button>
+      </header>
+
       {phoneItems?.length > 0 && (
-        <nav className="pa-side__phone" aria-label="Sections">
+        <nav className="pa-side__phone" aria-label={labels.nav ?? "Sections"}>
           {phoneItems.map((it) => (
             <NavLink key={it.key} to={it.href} aria-current={active === it.key ? "page" : undefined}>
-              {it.Icon ? <it.Icon width={22} height={22} /> : null}
+              {it.Icon ? <it.Icon width={20} height={20} /> : null}
               <span>{it.label}</span>
+              {it.badge ? <Count n={it.badge} tone={it.badgeTone} /> : null}
             </NavLink>
           ))}
         </nav>
@@ -53,10 +105,13 @@ export function AdminShell({ items, phoneItems, active, email, onSignOut, childr
 
 export function PageTitle({ title, subtitle, actions }) {
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-      <div><h1>{title}</h1>{subtitle && <div className="pa-subtitle">{subtitle}</div>}</div>
-      {actions && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>{actions}</div>}
-    </div>
+    <header className="pa-pagehead">
+      <div>
+        <h1>{title}</h1>
+        {subtitle && <p className="pa-subtitle" style={{ marginTop: 4 }}>{subtitle}</p>}
+      </div>
+      {actions && <div className="pa-pagehead__actions">{actions}</div>}
+    </header>
   );
 }
 

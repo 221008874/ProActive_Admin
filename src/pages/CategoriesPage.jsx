@@ -89,7 +89,11 @@ export default function CategoriesPage() {
 
   return (
     <div className="pa-collections">
-      <PageTitle title={t('categoriesAndCollections')} />
+      <PageTitle
+        title={t('categoriesAndCollections')}
+        subtitle={L('categoriesSubtitle', 'Organize storefront navigation and seasonal editorial edits.',
+          'نظّم تنقل المتجر والتعديلات الموسمية.')}
+      />
 
       {loading && <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }} aria-hidden="true">
         {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} variant="line" height={44} />)}
@@ -100,17 +104,17 @@ export default function CategoriesPage() {
       )}
 
       {!loading && !error && (
-        <div className="pa-cols">
-          <section className="pa-listcol">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h2 style={{ fontSize: 18 }}>{t('categories')}</h2>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          <section className="pa-sectioncard">
+            <div className="pa-sectioncard__head">
+              <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('categories')}</h2>
               <Button size="sm" onClick={() => setEditingCategory({ isNew: true })}>{t('addCategory')}</Button>
             </div>
 
             {categories.length === 0 ? (
               <EmptyState title={t('noCategories')} />
             ) : (
-              <div className="pa-tablebox">
+              <div className="pa-tablebox" style={{ border: 0, borderRadius: 0 }}>
                 <div className="pa-table pa-table--cats" role="table" aria-label={t('categories')}>
                   <div className="pa-tr pa-tr--head" role="row">
                     <span role="columnheader">{t('nameEn')}</span>
@@ -147,16 +151,16 @@ export default function CategoriesPage() {
             )}
           </section>
 
-          <section className="pa-listcol">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h2 style={{ fontSize: 18 }}>{t('collections')}</h2>
+          <section className="pa-sectioncard">
+            <div className="pa-sectioncard__head">
+              <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('collections')}</h2>
               <Button size="sm" onClick={() => setEditingCollection({ isNew: true })}>{t('addCollection')}</Button>
             </div>
 
             {collections.length === 0 ? (
               <EmptyState title={t('noCollections')} />
             ) : (
-              <div className="pa-tablebox">
+              <div className="pa-tablebox" style={{ border: 0, borderRadius: 0 }}>
                 <div className="pa-table" role="table" aria-label={t('collections')}>
                   <div className="pa-tr pa-tr--head" role="row">
                     <span role="columnheader">{t('nameEn')}</span>

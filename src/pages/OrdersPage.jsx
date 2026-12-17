@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Button, EmptyState, ErrorState, IconPhone, PageTitle, Select, Skeleton, StatusPill,
+  Button, Dialog, EmptyState, ErrorState, IconClose, IconPhone, PageTitle, Select, Skeleton, StatusPill,
   formatEGP, loc, thumb
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
@@ -53,6 +53,7 @@ export default function OrdersPage() {
   const [error, setError] = useState(null)
   const [selected, setSelected] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(null)
   const [query, setQuery] = useState('')
   const [range, setRange] = useState('today')
   const [reload, setReload] = useState(0)
@@ -107,20 +108,17 @@ export default function OrdersPage() {
   }, [allOrders, range])
 
   const act = async (order, action) => {
+    // Cancelling restores stock and coupon use, so it is confirmed in a real
+    // dialog that spells out the consequences rather than a browser prompt.
+    if (action === 'cancel') {
+      setConfirming(order)
+      return
+    }
     setBusy(true)
     try {
-      if (action === 'cancel') {
-        if (!window.confirm(t('cancelOrderConfirm') ?? 'Cancel this order? Stock and coupon use are restored.')) {
-          setBusy(false)
-          return
-        }
-        await cancelOrder(order.id, 'cancelled')
-        toast.show(t('orderCancelled') ?? 'Order cancelled')
-      } else {
-        const next = { confirm: 'confirmed', ship: 'shipped', deliver: 'delivered', return: 'returned' }[action]
-        await setStatus(order.id, next)
-        toast.show(orderStatusLabel(t, next))
-      }
+      const next = { confirm: 'confirmed', ship: 'shipped', deliver: 'delivered', return: 'returned' }[action]
+      await setStatus(order.id, next)
+      toast.show(orderStatusLabel(t, next))
       setSelected(null)
       setReload((n) => n + 1)
     } catch (e) {
@@ -130,6 +128,25 @@ export default function OrdersPage() {
       toast.show(e?.code === 'BAD_TRANSITION'
         ? (t('actionFailed') ?? 'That order already moved on')
         : (e?.message ?? t('actionFailed')))
+      setReload((n) => n + 1)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const confirmCancel = async () => {
+    const order = confirming
+    setConfirming(null)
+    if (!order) return
+    setBusy(true)
+    try {
+      await cancelOrder(order.id, 'cancelled')
+      toast.show(t('orderCancelled') ?? 'Order cancelled')
+      setSelected(null)
+      setReload((n) => n + 1)
+    } catch (e) {
+      console.error('Order cancel failed:', e)
+      toast.show(e?.message ?? t('actionFailed'))
       setReload((n) => n + 1)
     } finally {
       setBusy(false)
@@ -183,7 +200,7 @@ export default function OrdersPage() {
       {!loading && !error && filtered.length > 0 && (
         <div className="pa-orders__split">
           <div className="pa-tablebox">
-            <div className="pa-table" role="table" aria-label={t('orders')}>
+            <div className="pa-table pa-table--orders" role="table" aria-label={t('orders')}>
               <div className="pa-tr pa-tr--head" role="row">
                 <span role="columnheader">{t('orderNumber')}</span>
                 <span role="columnheader">{t('customer')}</span>
@@ -218,6 +235,33 @@ export default function OrdersPage() {
           )}
         </div>
       )}
+
+      {confirming && (
+        <Dialog
+          open
+          onClose={() => setConfirming(null)}
+          title={`${t('cancelOrder')} ${confirming.orderNumber ?? confirming.id}?`}
+          closeLabel={t('close')}
+          footer={(
+            <>
+              <Button variant="outline" onClick={() => setConfirming(null)}>
+                {L('keepOrder', 'Keep order', 'سيب الطلب')}
+              </Button>
+              <Button variant="danger" onClick={confirmCancel} disabled={busy}>
+                {t('cancelOrder')}
+              </Button>
+            </>
+          )}
+        >
+          <p style={{ marginBottom: 8 }}>
+            {t('cancelOrderConfirm') ?? 'Cancel this order? Stock and coupon use are restored.'}
+          </p>
+          <ul style={{ paddingInlineStart: 20, fontSize: 14, color: 'var(--pa-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <li>{L('cancelRestoresStock', 'Every item unit goes back to its variant stock.', 'كل قطعة ترجع لمخزون المقاس.')}</li>
+            <li>{L('cancelReversesCoupon', 'Coupon usage is reversed.', 'استخدام الكوبون بيترجع.')}</li>
+          </ul>
+        </Dialog>
+      )}
     </div>
   )
 }
@@ -241,7 +285,7 @@ function OrderDetail({ order, busy, lang, onAction, onClose }) {
         </div>
         <button type="button" className="pa-icon-btn" style={{ width: 44, height: 44 }}
           aria-label={t('close')} onClick={onClose}>
-          ×
+          <IconClose width={18} height={18} />
         </button>
       </header>
 
