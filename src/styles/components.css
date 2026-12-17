@@ -636,7 +636,21 @@ a.pa-statcard:hover { border-color: var(--pa-ink); box-shadow: var(--pa-shadow-h
   .pa-tablebox { border-inline: 0; }
   .pa-table { min-width: 0; }
   .pa-tr--head { display: none; }
-  .pa-tr { grid-template-columns: 52px 1fr auto; grid-template-areas: "t n a" "t c s"; padding: 12px 0; }
+  /* A phone table is a list of facts, not a grid: the per-table desktop column
+     templates would otherwise keep their fixed tracks (a 6-column coupon row
+     in 360px) and the cells would collide. Flex-wrap lets every table reflow
+     to as many lines as its content needs, whatever its column count. */
+  .pa-table .pa-tr,
+  .pa-table--coupons .pa-tr,
+  .pa-table--govs .pa-tr,
+  .pa-table--cats .pa-tr,
+  .pa-table--orders .pa-tr,
+  .pa-table--bills .pa-tr,
+  .pa-table--lowstock .pa-tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+    padding: 12px 16px;
+  }
+  .pa-table .pa-tr > * { min-width: 0; }
 }
 @media (min-width: 768px) { .pa-side__phone, .pa-phonehead { display: none; } }
 .pa-side__email { font-size: 12px; line-height: 16px; color: var(--pa-on-dark-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
