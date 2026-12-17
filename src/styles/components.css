@@ -593,6 +593,9 @@ a.pa-statcard:hover { border-color: var(--pa-ink); box-shadow: var(--pa-shadow-h
 
 /* Admin on phones: sidebar -> bottom bar, tables -> cards */
 @media (max-width: 767px) {
+  /* The phone header sits above the content, not beside it: as a row flex item
+     it stole the content's width and the whole page overflowed sideways. */
+  .pa-shell { flex-direction: column; }
   /* The full sidebar is replaced by the phone tab bar, so the brand and the
      email do not take up a phone's vertical space. */
   .pa-side { display: none; }
@@ -608,7 +611,7 @@ a.pa-statcard:hover { border-color: var(--pa-ink); box-shadow: var(--pa-shadow-h
     font-weight: 500; color: var(--pa-muted);
   }
   .pa-phonehead__lang {
-    min-height: 36px; padding: 0 8px; border: 1px solid var(--pa-ink);
+    min-height: 44px; padding: 0 12px; border: 1px solid var(--pa-ink);
     background: transparent; color: var(--pa-ink); border-radius: var(--pa-radius);
     font: 500 14px var(--pa-font-body); cursor: pointer;
   }
@@ -930,4 +933,10 @@ a.pa-statcard:hover { border-color: var(--pa-ink); box-shadow: var(--pa-shadow-h
 .pa-side .pa-count {
   min-width: 20px; height: 20px; padding: 0 6px;
   border-radius: var(--pa-radius); font-size: 12px; font-weight: 600;
+}
+
+/* Touch: even the compact button variants keep a 44px target on a phone.
+   The dense 40px size stays for pointer-driven tables on a laptop. */
+@media (max-width: 767px) {
+  .pa-btn--sm, .pa-btn--compact, .pa-btn--admin { min-height: var(--pa-tap); }
 }

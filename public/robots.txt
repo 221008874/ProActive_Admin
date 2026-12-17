@@ -1,0 +1,3 @@
+# This is the store's back office, not a public site: keep crawlers out.
+User-agent: *
+Disallow: /
