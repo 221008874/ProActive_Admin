@@ -6,6 +6,7 @@
 import { doc, collection, writeBatch, serverTimestamp, getDocs, query, orderBy } from "firebase/firestore";
 import { db } from "../services/firebase";
 import { randomCode, normalizeCode, validateCoupon, normalizeCoupon } from "./couponLogic";
+import { stageAudit } from "./audit";
 
 export { randomCode, normalizeCode, validateCoupon, normalizeCoupon, couponLabel, MAX_PER_BATCH } from "./couponLogic";
 
@@ -44,12 +45,21 @@ export async function bulkGenerate({ count, prefix = "PA", type, value, minOrder
     });
   }
 
+  stageAudit(batch, {
+    action: "coupon_generate",
+    target: `${prefix}-* (${count})`,
+    after: { count, type, value: Number(value), minOrder: Number(minOrder) || 0 }
+  })
   await batch.commit();
   return codes;
 }
 
 export async function setCouponActive(code, active) {
-  await doc(db, "egp_coupons", normalizeCode(code)).update({ active });
+  const id = normalizeCode(code);
+  const batch = writeBatch(db);
+  batch.update(doc(db, "egp_coupons", id), { active });
+  stageAudit(batch, { action: active ? "coupon_activate" : "coupon_deactivate", target: id });
+  await batch.commit();
 }
 
 export async function updateCoupon(code, changes) {
@@ -59,11 +69,18 @@ export async function updateCoupon(code, changes) {
   if (patch.maxUses !== undefined && (patch.maxUses === "" || patch.maxUses === null)) {
     patch.maxUses = null;
   }
-  await ref.update(patch);
+  const batch = writeBatch(db);
+  batch.update(ref, patch);
+  stageAudit(batch, { action: "coupon_update", target: ref.id, after: patch });
+  await batch.commit();
 }
 
 export async function deleteCoupon(code) {
-  await doc(db, "egp_coupons", normalizeCode(code)).delete();
+  const id = normalizeCode(code);
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "egp_coupons", id));
+  stageAudit(batch, { action: "coupon_delete", target: id });
+  await batch.commit();
 }
 
 export async function fetchCoupons() {

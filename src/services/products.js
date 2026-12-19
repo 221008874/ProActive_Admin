@@ -14,6 +14,7 @@ import { db } from "../services/firebase";
 import { storeApi } from "./storeApi";
 import { loc } from "../ui/format";
 import { commitCatalogBatch, markCatalogDirty, scheduleCatalogRebuild } from "./catalogDirty";
+import { stageAudit } from "./audit";
 import {
   variantIdFor,
   computeDenorm,
@@ -95,6 +96,16 @@ export async function saveProduct(productId, data, variants) {
 
   // The flag rides along in the same batch: if the tab dies between the product
   // write and a second write, the shop must never be left stale silently.
+  stageAudit(batch, {
+    action: productId ? "product_update" : "product_create",
+    target: ref.id,
+    after: {
+      title: data.title ?? null,
+      price: data.price ?? null,
+      status: data.status ?? null,
+      variants: variants.length
+    }
+  })
   await commitCatalogBatch(batch);
 
   return ref.id;
@@ -152,6 +163,13 @@ export async function setVariantStock(productId, variantId, stock) {
       updatedAt: serverTimestamp()
     });
 
+    stageAudit(tx, {
+      action: "stock_adjust",
+      target: `${productId}/${variantId}`,
+      before: { stock: Number(variantSnap.data()?.stock ?? 0) },
+      after: { stock: value }
+    });
+
     markCatalogDirty(tx);
   });
 
@@ -171,6 +189,11 @@ export async function recomputeProductFlags(productId) {
     { ...computeDenorm(snap.docs.map((d) => ({ ...d.data(), id: d.id }))) },
     { merge: true }
   );
+  stageAudit(batch, {
+    action: "product_recompute",
+    target: productId,
+    after: { variants: snap.size }
+  })
   await commitCatalogBatch(batch);
 }
 
@@ -192,6 +215,11 @@ export async function archiveProduct(id) {
   }, { merge: true });
   // Archiving changes whether the product is collected by the snapshot build at
   // all, so it forces a full rebuild rather than a product-card patch.
+  stageAudit(batch, {
+    action: "product_archive",
+    target: id,
+    after: { status: "archived" }
+  })
   await commitCatalogBatch(batch, { scope: "full" });
 }
 

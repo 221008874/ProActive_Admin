@@ -12,7 +12,7 @@ import { it, expect, vi, beforeEach } from 'vitest'
 // The mock only implements what the module imports, so a call back to
 // `FieldPath.documentId()` would not even link — which is the point of the test.
 
-vi.mock('../services/firebase.js', () => ({ db: {} }))
+vi.mock('../services/firebase.js', () => ({ db: {}, auth: { currentUser: null } }))
 
 const calls = { orderBy: [], documentId: 0 }
 

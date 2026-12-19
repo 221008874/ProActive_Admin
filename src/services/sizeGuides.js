@@ -6,10 +6,11 @@
 // never renamed - renaming would orphan every product that points at it.
 
 import {
-  collection, deleteDoc, doc, getDocs, orderBy, query, serverTimestamp, setDoc
+  collection, doc, getDocs, orderBy, query, serverTimestamp, writeBatch
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { slugify } from "./productLogic";
+import { stageAudit } from "./audit";
 
 export const SIZE_GUIDE_COLLECTION = "size_guides";
 
@@ -83,11 +84,21 @@ export async function saveSizeGuide(id, draft) {
     ? doc(db, SIZE_GUIDE_COLLECTION, id)
     : (slug ? doc(db, SIZE_GUIDE_COLLECTION, slug) : doc(collection(db, SIZE_GUIDE_COLLECTION)));
 
-  await setDoc(ref, { ...data, updatedAt: serverTimestamp() }, { merge: true });
+  const batch = writeBatch(db);
+  batch.set(ref, { ...data, updatedAt: serverTimestamp() }, { merge: true });
+  stageAudit(batch, {
+    action: id ? "size_guide_update" : "size_guide_create",
+    target: ref.id,
+    after: { title: data.title, unit: data.unit, rows: data.rows.length }
+  });
+  await batch.commit();
   return ref.id;
 }
 
 export async function deleteSizeGuide(id) {
   if (!id) return;
-  await deleteDoc(doc(db, SIZE_GUIDE_COLLECTION, id));
+  const batch = writeBatch(db);
+  batch.delete(doc(db, SIZE_GUIDE_COLLECTION, id));
+  stageAudit(batch, { action: "size_guide_delete", target: id });
+  await batch.commit();
 }

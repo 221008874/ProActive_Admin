@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { commitCatalogBatch } from './catalogDirty'
+import { stageAudit } from './audit'
 
 const withId = (d) => ({ id: d.id, ...d.data() })
 
@@ -64,6 +65,11 @@ export async function saveCategory(id, data) {
     },
     { merge: true }
   )
+  stageAudit(batch, {
+    action: id ? 'category_update' : 'category_create',
+    target: ref.id,
+    after: { name: { ar: data.nameAr ?? data.name?.ar ?? '', en: data.nameEn ?? data.name?.en ?? '' }, parentId: data.parentId || null, active: data.active !== false }
+  })
   await commitCatalogBatch(batch, FULL_REBUILD)
   return ref.id
 }
@@ -88,6 +94,7 @@ export async function deleteCategory(id) {
   }
   const batch = writeBatch(db)
   batch.delete(doc(db, 'categories', id))
+  stageAudit(batch, { action: 'category_delete', target: id })
   await commitCatalogBatch(batch, FULL_REBUILD)
 }
 
@@ -119,6 +126,11 @@ export async function saveCollection(id, data) {
     },
     { merge: true }
   )
+  stageAudit(batch, {
+    action: id ? 'collection_update' : 'collection_create',
+    target: ref.id,
+    after: { title: { ar: data.titleAr ?? data.title?.ar ?? '', en: data.titleEn ?? data.title?.en ?? '' }, products: (data.productIds ?? []).length, active: data.active !== false }
+  })
   await commitCatalogBatch(batch, FULL_REBUILD)
   return ref.id
 }
@@ -126,6 +138,7 @@ export async function saveCollection(id, data) {
 export async function deleteCollection(id) {
   const batch = writeBatch(db)
   batch.delete(doc(db, 'collections', id))
+  stageAudit(batch, { action: 'collection_delete', target: id })
   await commitCatalogBatch(batch, FULL_REBUILD)
 }
 
@@ -137,6 +150,7 @@ export async function setCollectionProducts(id, productIds) {
     { productIds: productIds.slice(0, 50), updatedAt: serverTimestamp() },
     { merge: true }
   )
+  stageAudit(batch, { action: 'collection_products', target: id, after: { count: productIds.slice(0, 50).length } })
   await commitCatalogBatch(batch, FULL_REBUILD)
 }
 
@@ -165,6 +179,7 @@ export async function ensureBaseCategories(seed = []) {
   }
 
   if (added > 0) {
+    stageAudit(batch, { action: 'categories_seed', target: 'categories', after: { added } })
     await commitCatalogBatch(batch, FULL_REBUILD)
   }
   return added

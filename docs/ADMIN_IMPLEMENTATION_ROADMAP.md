@@ -97,6 +97,21 @@ algorithm (fixture in `src/test/`), header assertions (or manual check), CI pipe
 **Dependencies**: M1. **Testing**: integration tests against the fake Firestore for the fallback path,
 or deletion tests that assert the code path is unreachable.
 
+**Progress (2026-12-19)**
+- Done: order/stock mutations now require the Store API; the direct browser path is an explicit
+  `VITE_ALLOW_DIRECT_ORDER_WRITES=true` opt-in and otherwise fails with `ORDER_API_NOT_CONFIGURED`
+  (`src/services/orders.js`). When opted in, the fallback now stages `admin_logs`, `stock_movements`,
+  `updatedAt` and the shipped/delivered outbox row in the same transaction, and reuses the restocked
+  lines instead of re-reading the order.
+- Done: audit entries for every remaining direct write via `src/services/audit.js` (server-shaped
+  `admin_logs` rows staged on the caller's batch/transaction): products save/archive/recompute/stock,
+  coupons generate/update/toggle/delete, categories/collections, store settings/taxonomy/governorates,
+  size guides, customer block/unblock. Admin claim grants/revokes are audited in
+  `E:\ProActive_Store\server\admin\users.js`.
+- Tests: 27 files / 229 tests pass (new `audit.test.js`, `orderWritePath.test.js`), eslint clean, build OK.
+- Remaining: homepage publish/rollback and document retry still rely on server-side audits (not written by
+  those routes); per-item return decisions stay an M4 UI item; deploy the Store `users.js` change.
+
 ---
 
 ## M3 — P1 identity, roles and access control

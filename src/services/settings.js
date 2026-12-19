@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore'
 import { db } from './firebase'
 import { commitCatalogBatch } from './catalogDirty'
+import { stageAudit } from './audit'
 
 const withId = (d) => ({ id: d.id, ...d.data() })
 
@@ -38,6 +39,7 @@ export async function saveSettings(patch) {
   const ref = doc(db, 'egp_settings', 'general')
   const batch = writeBatch(db)
   batch.set(ref, { ...patch, updatedAt: serverTimestamp() }, { merge: true })
+  stageAudit(batch, { action: 'settings_update', target: 'egp_settings/general', after: patch })
   await commitCatalogBatch(batch, FULL_REBUILD)
   const snap = await getDoc(ref)
   return snap.data()
@@ -61,6 +63,7 @@ export async function saveTaxonomy({ sizes, colors }) {
     colors: Array.isArray(colors) ? colors : [],
     updatedAt: serverTimestamp()
   }, { merge: true })
+  stageAudit(batch, { action: 'taxonomy_update', target: 'egp_settings/taxonomy', after: { sizes: sizes?.length ?? 0, colors: colors?.length ?? 0 } })
   await commitCatalogBatch(batch, FULL_REBUILD)
   const snap = await getDoc(ref)
   return snap.data()
@@ -89,6 +92,7 @@ export async function saveGovernorate(id, patch) {
   if (patch.name) data.name = patch.name
   const batch = writeBatch(db)
   batch.set(ref, data, { merge: true })
+  stageAudit(batch, { action: 'governorate_update', target: id, after: data })
   await commitCatalogBatch(batch, FULL_REBUILD)
   const snap = await getDoc(ref)
   return snap.data()
@@ -135,6 +139,7 @@ export async function ensureGovernorates(seed = []) {
   }
 
   if (added > 0) {
+    stageAudit(batch, { action: 'governorates_seed', target: 'egp_governorate_costs', after: { added } })
     await commitCatalogBatch(batch, FULL_REBUILD)
   }
   return added

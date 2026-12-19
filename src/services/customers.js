@@ -9,9 +9,10 @@
 // exactly - sha256("phone:<normalised phone>") - or a block written here would
 // be invisible to checkout.
 
-import { collection, doc, getDocs, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, getDocs, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
 import { aggregateCustomers, normalizePhone } from "./customerLogic";
+import { stageAudit } from "./audit";
 
 export async function fetchCustomers() {
   // Unordered: an order missing createdAt would disappear from an orderBy.
@@ -46,12 +47,20 @@ export async function fetchBlockedHashes() {
  */
 export async function setPhoneBlocked(phone, blocked, { reason = "", by = null } = {}) {
   const id = await phoneHash(phone);
-  await setDoc(
+  const batch = writeBatch(db);
+  batch.set(
     doc(db, "blocklist", id),
     blocked
       ? { active: true, reason: String(reason).slice(0, 200), by, at: serverTimestamp() }
       : { active: false, by, at: serverTimestamp() },
     { merge: true }
   );
+  // The hash, never the number: the audit log is not a place to leak PII.
+  stageAudit(batch, {
+    action: blocked ? "customer_block" : "customer_unblock",
+    target: id,
+    after: { active: blocked, reason: String(reason).slice(0, 200) || null }
+  });
+  await batch.commit();
   return id;
 }
