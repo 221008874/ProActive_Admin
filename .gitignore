@@ -37,3 +37,8 @@ firestore-export*/
 *.sw?
 .vercel
 .env*
+
+# Local artifacts (not source)
+screens/
+*.log
+*.err

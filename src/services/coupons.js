@@ -5,9 +5,9 @@
 
 import { doc, collection, writeBatch, serverTimestamp, getDocs, query, orderBy } from "firebase/firestore";
 import { db } from "../services/firebase";
-import { randomCode, normalizeCode, validateCoupon } from "./couponLogic";
+import { randomCode, normalizeCode, validateCoupon, normalizeCoupon } from "./couponLogic";
 
-export { randomCode, normalizeCode, validateCoupon, couponLabel, MAX_PER_BATCH } from "./couponLogic";
+export { randomCode, normalizeCode, validateCoupon, normalizeCoupon, couponLabel, MAX_PER_BATCH } from "./couponLogic";
 
 // NOTE: coupon documents are deliberately NOT part of the storefront catalog
 // snapshot (see Store server/_core/catalogCore.js collectCatalogData), so
@@ -68,5 +68,8 @@ export async function deleteCoupon(code) {
 
 export async function fetchCoupons() {
   const snap = await getDocs(query(collection(db, "egp_coupons"), orderBy("createdAt", "desc")));
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  // normalizeCoupon resolves a legacy `amount`-only document to a value + type
+  // so the table, the edit dialog and the printed sheet show what the shop
+  // will actually charge.
+  return snap.docs.map((d) => normalizeCoupon({ id: d.id, ...d.data() }));
 }

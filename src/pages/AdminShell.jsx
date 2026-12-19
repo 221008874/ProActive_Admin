@@ -117,6 +117,10 @@ export function AdminLayout() {
     const segment = segments[1] || 'overview'
     // Map URL segments to nav keys
     const segmentToKey = { overview: 'overview', products: 'products', orders: 'orders',
+      customers: 'customers',
+      reports: 'reports',
+      ops: 'ops',
+      staff: 'staff',
       bills: 'bills', categories: 'categories', coupons: 'coupons', operations: 'operations',
       'low-stock': 'lowStock' }
     return segmentToKey[segment] || segment

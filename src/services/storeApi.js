@@ -11,8 +11,15 @@
 // from VITE_STORE_API_BASE because the two apps are deployed separately.
 
 import { auth } from './firebase'
+import { apiUrl, normalizeApiBase } from './apiPath'
 
-export const STORE_API_BASE = (import.meta.env.VITE_STORE_API_BASE || '').replace(/\/+$/, '')
+// The origin, whichever way the env was written (with or without /api).
+export const STORE_API_BASE = normalizeApiBase(import.meta.env.VITE_STORE_API_BASE)
+
+// Where printed QR codes and preview links must point: the STOREFRONT, not the
+// panel that printed them. VITE_STORE_URL is the canonical value; the API origin
+// is the same host, so it is the fallback.
+export const STORE_ORIGIN = String(import.meta.env.VITE_STORE_URL || STORE_API_BASE).replace(/\/+$/, '')
 
 async function authHeaders(extra = {}) {
   const headers = { 'content-type': 'application/json', ...extra }
@@ -28,7 +35,7 @@ async function request(path, { method = 'GET', body, headers } = {}) {
   }
   let response
   try {
-    response = await fetch(`${STORE_API_BASE}${path}`, {
+    response = await fetch(apiUrl(STORE_API_BASE, path), {
       method,
       headers: await authHeaders(headers),
       ...(body === undefined ? {} : { body: JSON.stringify(body) })

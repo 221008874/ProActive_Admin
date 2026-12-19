@@ -52,6 +52,16 @@ const firebaseConfig = {
 const missingEnvKeys = FIREBASE_ENV_KEYS.filter((key) => !env[key])
 
 if (missingEnvKeys.length > 0 && !useEmulator) {
+  // In a production build a missing key used to fall through to the hardcoded
+  // defaults, silently pointing the panel at whatever project those belonged
+  // to. That is how an admin can sign in to one project and read another.
+  // Fail loudly instead; the error boundary renders the message.
+  if (import.meta.env.PROD) {
+    throw new Error(
+      `[firebase] Missing ${missingEnvKeys.length} of ${FIREBASE_ENV_KEYS.length} environment values: ` +
+      `${missingEnvKeys.join(', ')}. Set them in the deployment environment.`
+    )
+  }
   console.warn(
     `[firebase] Missing ${missingEnvKeys.length} of ${FIREBASE_ENV_KEYS.length} environment values: ` +
     `${missingEnvKeys.join(', ')}\n` +

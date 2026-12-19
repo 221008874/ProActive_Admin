@@ -8,11 +8,10 @@ import {
   serverTimestamp,
   getDocs,
   getDoc,
-  runTransaction,
-  query,
-  orderBy
+  runTransaction
 } from "firebase/firestore";
 import { db } from "../services/firebase";
+import { storeApi } from "./storeApi";
 import { loc } from "../ui/format";
 import { commitCatalogBatch, markCatalogDirty, scheduleCatalogRebuild } from "./catalogDirty";
 import {
@@ -21,6 +20,10 @@ import {
   computeDiscountPct,
   validateProduct,
   resolveSlug,
+  resolveVariantSku,
+  normalizeSku,
+  sanitizeFit,
+  sanitizeAttributes,
   MAX_VARIANTS
 } from "./productLogic";
 
@@ -33,6 +36,11 @@ export {
   variantsFromGrid,
   resolveSlug,
   slugify,
+  categoryPathFor,
+  canonicalSku,
+  normalizeSku,
+  sanitizeFit,
+  sanitizeAttributes,
   MAX_VARIANTS
 } from "./productLogic";
 
@@ -78,7 +86,10 @@ export async function saveProduct(productId, data, variants) {
       stock: Number(v.stock) || 0,
       priceOverride: v.priceOverride ?? null,
       active: v.active !== false,
-      sku: v.sku || `${ref.id}-${id}`.toUpperCase()
+      // A custom SKU is preserved; only a genuinely empty one is generated.
+      // Never derive this from a save: editing a price or the stock must not
+      // rename the SKU that printed labels already point at.
+      sku: resolveVariantSku({ sku: v.sku, productId: ref.id, variantId: id })
     });
   }
 
@@ -92,6 +103,19 @@ export async function saveProduct(productId, data, variants) {
 // Single-variant stock edit from the Low Stock page.
 export async function setVariantStock(productId, variantId, stock) {
   const value = Math.max(0, Math.floor(Number(stock) || 0));
+
+  // The Store's admin route records the movement and the audit log in the same
+  // transaction, which this client-side path cannot. Use it whenever it is
+  // configured; the local transaction below is the fallback.
+  if (storeApi.isConfigured()) {
+    const variantRef = doc(db, "products_egp", productId, "variants", variantId);
+    const snap = await getDoc(variantRef);
+    const current = Number(snap.data()?.stock ?? 0);
+    const delta = value - current;
+    if (delta === 0) return;
+    return storeApi.postJson("/admin/stock/adjust", { productId, variantId, delta, reason: "manual" });
+  }
+
   const productRef = doc(db, "products_egp", productId);
   const variantRef = doc(productRef, "variants", variantId);
 
@@ -175,12 +199,24 @@ export async function archiveProduct(id) {
  * Every product, for the admin table. Not filtered by status: the owner needs
  * to see drafts and archived items to manage them, and the table filters
  * client-side.
+ *
+ * Deliberately unordered in the query: Firestore drops documents that lack the
+ * orderBy field, so `orderBy('createdAt')` silently hid every legacy or
+ * externally written product. The newest-first order is applied in memory,
+ * with undated documents last instead of missing.
  */
 export async function fetchAllProducts() {
-  const snap = await getDocs(
-    query(collection(db, "products_egp"), orderBy("createdAt", "desc"))
-  );
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const snap = await getDocs(collection(db, "products_egp"));
+  const ms = (value) => {
+    if (!value) return 0;
+    if (typeof value === "number") return value;
+    if (typeof value.toMillis === "function") return value.toMillis();
+    if (value.seconds != null) return Number(value.seconds) * 1000;
+    return 0;
+  };
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => ms(b.createdAt) - ms(a.createdAt));
 }
 
 /**
@@ -190,21 +226,31 @@ export async function fetchAllProducts() {
  * not have to know how variants are keyed or denormalised. Validation runs
  * first and throws with a field map, so the panel can point at the field.
  */
-export async function saveProductWithStock({ product, stock }) {
+export async function saveProductWithStock({ product, stock, variantMeta = {} }) {
   const { id, colors, sizes, ...rest } = product;
 
   const variantColors = colors ?? [];
   const variantSizes = sizes ?? [];
 
   const variants = variantColors.flatMap((c) =>
-    variantSizes.map((s) => ({
-      colorId: c.id,
-      color: loc(c.name, "en") || c.id,
-      size: s,
-      stock: Number(stock?.[`${c.id}_${s}`] ?? 0),
-      priceOverride: null,
-      active: true
-    }))
+    variantSizes.map((s) => {
+      const key = `${c.id}_${s}`;
+      const meta = variantMeta[key] ?? {};
+      return {
+        colorId: c.id,
+        color: loc(c.name, "en") || c.id,
+        size: s,
+        stock: Number(stock?.[key] ?? 0),
+        // This form edits STOCK. Resetting these to null/true wiped an
+        // existing override or an inactive variant on every save.
+        priceOverride: meta.priceOverride ?? null,
+        active: meta.active !== false,
+        // The SKU rides through the save untouched; the editor clears it when
+        // the product was copied, so a duplicate is never created that way.
+        sku: normalizeSku(meta.sku),
+        ...(meta.image ? { image: meta.image } : {})
+      };
+    })
   );
 
   const data = {
@@ -222,20 +268,24 @@ export async function saveProductWithStock({ product, stock }) {
     title: rest.title,
     price: Number(rest.price),
     compareAtPrice: rest.compareAtPrice == null ? null : Number(rest.compareAtPrice),
-    categoryId: rest.categoryId || null
+    categoryId: rest.categoryId || null,
+    // Always explicit: the storefront only publishes `status == 'active'`, so
+    // an omitted field made a product look active in this panel and invisible
+    // in the shop.
+    status: rest.status || "active",
+    // Fields the storefront filter/search/breadcrumb code reads. They were
+    // never written before, so shop facets degraded to title-only.
+    gender: rest.gender || null,
+    tags: Array.isArray(rest.tags) ? rest.tags : [],
+    sizeGuideId: rest.sizeGuideId || null,
+    categoryPath: Array.isArray(rest.categoryPath) ? rest.categoryPath : [],
+    // Fixed vocabularies: an unknown token is dropped rather than stored, so
+    // the storefront's filters never see a value they cannot render.
+    fit: sanitizeFit(rest.fit),
+    attributes: sanitizeAttributes(rest.attributes)
   };
 
   return saveProduct(id, data, variants);
 }
 
 export { loc };
-
-export async function fetchLowStock(max = 2) {
-  const snap = await getDocs(collection(db, "variants"));
-  return snap.docs
-    .filter((d) => Number(d.data().stock) <= max && d.data().active !== false)
-    .map((d) => {
-      const path = d.ref.path.split("/");
-      return { id: d.id, stock: d.data().stock, productId: path[1], ...d.data() };
-    });
-}

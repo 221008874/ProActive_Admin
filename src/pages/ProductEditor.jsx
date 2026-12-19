@@ -17,12 +17,20 @@ import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
 import {
   fetchProductForEdit, saveProductWithStock, archiveProduct, computeDiscountPct, MAX_VARIANTS,
-  validateEditorForm
+  validateEditorForm, categoryPathFor, canonicalSku, normalizeSku
 } from '../services/products'
+import { FITS, ATTRIBUTE_GROUPS, fitLabel, attributeValueLabel } from '../services/productLogic'
+import { fetchSizeGuides } from '../services/sizeGuides'
 import { uploadImage } from '../services/cloudinary'
 
 // Canonical size order — "2XL" is an alias for "XXL" and is normalised on load/save.
 const SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL']
+
+const ATTRIBUTE_LABELS = {
+  fabric: { en: 'Fabric', ar: 'الخامة' },
+  pattern: { en: 'Pattern', ar: 'النقشة' },
+  occasion: { en: 'Occasion', ar: 'المناسبة' }
+}
 
 // The order the summary lists problems in: identity, then money, then the grid.
 // A field label per validation key, so the summary can say *where* to look
@@ -36,6 +44,7 @@ const ERROR_FIELDS = [
   { key: 'colors', label: { en: 'Colours', ar: 'الألوان' } },
   { key: 'sizes', label: { en: 'Sizes', ar: 'المقاسات' } },
   { key: 'variants', label: { en: 'Variants', ar: 'التراكيب' } },
+  { key: 'sku', label: { en: 'SKUs', ar: 'أرقام المنتج' } },
   { key: 'images', label: { en: 'Photos', ar: 'الصور' } }
 ]
 
@@ -44,7 +53,7 @@ const ERROR_FIELDS = [
 // merge below has to know which fields the live pass has an *opinion* about —
 // including the ones it currently considers fine, which is precisely what lets
 // a stale "choose at least one colour" be dropped.
-const LIVE_KEYS = ['title', 'slug', 'price', 'compareAtPrice', 'colors', 'sizes', 'images', 'variants']
+const LIVE_KEYS = ['title', 'slug', 'price', 'compareAtPrice', 'colors', 'sizes', 'images', 'variants', 'sku']
 
 /** Translate a service validation message, filling the `{max}` placeholder. */
 function translateError(t, message) {
@@ -118,6 +127,12 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
   const [compareAt, setCompareAt] = useState('')
   const [material, setMaterial] = useState('')
   const [care, setCare] = useState('')
+  const [gender, setGender] = useState('')
+  const [tags, setTags] = useState('')
+  const [sizeGuideId, setSizeGuideId] = useState('')
+  const [fit, setFit] = useState('')
+  const [attributes, setAttributes] = useState({ fabric: '', pattern: '', occasion: '' })
+  const [sizeGuides, setSizeGuides] = useState([])
   const [showNew, setShowNew] = useState(false)
   const [featured, setFeatured] = useState(false)
 
@@ -125,6 +140,8 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
   const [sizes, setSizes] = useState([])
   const [images, setImages] = useState([])
   const [stock, setStock] = useState({})
+  // per-variant fields this form does not edit but must not wipe on save
+  const [variantMeta, setVariantMeta] = useState({})
   const [uploading, setUploading] = useState(false)
 
   const sourceId = productId ?? copyFrom
@@ -153,12 +170,33 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
         setCompareAt(p.compareAtPrice == null ? '' : String(p.compareAtPrice))
         setMaterial(p.material ?? '')
         setCare(Array.isArray(p.care) ? p.care.join(', ') : p.care ?? '')
+        setGender(p.gender ?? '')
+        setTags(Array.isArray(p.tags) ? p.tags.join(', ') : p.tags ?? '')
+        setSizeGuideId(p.sizeGuideId ?? '')
+        setFit(p.fit ?? '')
+        setAttributes({
+          fabric: p.attributes?.fabric ?? '',
+          pattern: p.attributes?.pattern ?? '',
+          occasion: p.attributes?.occasion ?? ''
+        })
         setShowNew(!!p.isNew)
         setFeatured(!!p.isFeatured)
         setColors(p.colors ?? [])
         setSizes(normaliseSizes(p.sizes ?? []))
         setImages((p.images ?? []).map((i) => ({ ...i, primary: !!i.isPrimary })))
         setStock(Object.fromEntries((p.variants ?? []).map((v) => [`${v.colorId}_${v.size}`, Number(v.stock ?? 0)])))
+        setVariantMeta(Object.fromEntries((p.variants ?? []).map((v) => [
+          `${v.colorId}_${v.size}`,
+          {
+            priceOverride: v.priceOverride ?? null,
+            active: v.active !== false,
+            image: v.image ?? null,
+            // A copy must not inherit the source product's SKUs: they are
+            // unique per sellable combination and nothing validates across
+            // products, so the duplicate would go unnoticed.
+            sku: copyFrom ? '' : normalizeSku(v.sku)
+          }
+        ])))
       } catch (e) {
         console.error('Could not load product for editing:', e)
         if (alive) setError(e)
@@ -168,6 +206,16 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
     })()
     return () => { alive = false }
   }, [sourceId, copyFrom])
+
+  // The size-guide picker needs the guides that exist; a missing list must not
+  // block editing, so a failed read just leaves the free-text fallback.
+  useEffect(() => {
+    let alive = true
+    fetchSizeGuides()
+      .then((list) => { if (alive) setSizeGuides(list) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   const discount = useMemo(
     () => computeDiscountPct(Number(price) || 0, Number(compareAt) || 0),
@@ -188,8 +236,8 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
   // re-derives the very list the service enforces — same grid, same coercions,
   // see validateEditorForm — from the current state, on every change.
   const liveErrors = useMemo(
-    () => validateEditorForm({ price, compareAtPrice: compareAt, colors, sizes, images }, stock).errors,
-    [price, compareAt, colors, sizes, images, stock]
+    () => validateEditorForm({ price, compareAtPrice: compareAt, colors, sizes, images }, stock, variantMeta).errors,
+    [price, compareAt, colors, sizes, images, stock, variantMeta]
   )
 
   // What the panel renders: the live list, plus any service error the live pass
@@ -242,6 +290,14 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
           slug,
           categoryId,
           status,
+          gender: gender || null,
+          tags: tags ? tags.split(',').map((tag) => tag.trim()).filter(Boolean) : [],
+          sizeGuideId: sizeGuideId.trim() || null,
+          fit: fit || null,
+          attributes,
+          // Derived from the category tree the editor already loaded, so the
+          // storefront breadcrumb/filter has the full ancestor chain.
+          categoryPath: categoryPathFor(categoryId, categories),
           price: Number(price),
           compareAtPrice: compareAt === '' ? null : Number(compareAt),
           material: material || null,
@@ -254,7 +310,8 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
           isNew: showNew,
           isFeatured: featured
         },
-        stock
+        stock,
+        variantMeta
       })
       toast.show(t('productSaved') ?? 'Product saved')
       onSaved?.(id)
@@ -410,6 +467,42 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
             <option key={c.id} value={c.id}>{loc(c.name, lang)}</option>
           ))}
         </Select>
+        <div className="pa-editor__row">
+          <Select id="e-gender" label={L(null, 'Gender', 'النوع')} value={gender}
+            onChange={(e) => setGender(e.target.value)}>
+            <option value="">{L(null, 'Not specified', 'غير محدد')}</option>
+            <option value="women">{L(null, 'Women', 'نساء')}</option>
+            <option value="men">{L(null, 'Men', 'رجال')}</option>
+            <option value="kids">{L(null, 'Kids', 'أطفال')}</option>
+            <option value="unisex">{L(null, 'Unisex', 'للجنسين')}</option>
+          </Select>
+          <Select id="e-sizeguide" label={L(null, 'Size guide (optional)', 'دليل المقاسات (اختياري)')}
+            value={sizeGuideId} onChange={(e) => setSizeGuideId(e.target.value)}
+            hint={L(null, 'Managed on the Size guides page.', 'بيتظبط من صفحة أدلة المقاسات.')}>
+            <option value="">{L(null, 'No size guide', 'بدون دليل مقاسات')}</option>
+            {sizeGuides.map((g) => (
+              <option key={g.id} value={g.id}>{loc(g.title, lang) || g.id}</option>
+            ))}
+            {/* A guide id written before the picker existed stays selectable. */}
+            {sizeGuideId && !sizeGuides.some((g) => g.id === sizeGuideId) && (
+              <option value={sizeGuideId}>{sizeGuideId}</option>
+            )}
+          </Select>
+        </div>
+        <div className="pa-editor__row">
+          <Select id="e-fit" label={L(null, 'Fit', 'القَصّة')} value={fit} onChange={(e) => setFit(e.target.value)}>
+            <option value="">{L(null, 'Not specified', 'غير محدد')}</option>
+            {FITS.map((f) => <option key={f} value={f}>{fitLabel(f, lang)}</option>)}
+          </Select>
+          {Object.entries(ATTRIBUTE_GROUPS).map(([group, values]) => (
+            <Select key={group} id={`e-attr-${group}`} label={ATTRIBUTE_LABELS[group][lang]}
+              value={attributes[group] ?? ''}
+              onChange={(e) => setAttributes((prev) => ({ ...prev, [group]: e.target.value }))}>
+              <option value="">{L(null, 'Not specified', 'غير محدد')}</option>
+              {values.map((v) => <option key={v} value={v}>{attributeValueLabel(group, v, lang)}</option>)}
+            </Select>
+          ))}
+        </div>
         <Field id="e-desc-en" label={`${t('description')} (EN)`} value={description.en}
           onChange={(e) => setDescription((p) => ({ ...p, en: e.target.value }))}
           onBlur={() => setTouched((prev) => ({ ...prev, description: true }))}
@@ -457,6 +550,9 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
             error={activeErrors.care && (touched.care || submitted) ? (translateError(t, activeErrors.care)) : undefined}
             hint={L('careHint', 'Comma separated, e.g. machine wash cold, do not bleach', 'مفصولة بفاصلة')} />
         </div>
+        <Field id="e-tags" label={L(null, 'Tags (optional)', 'الوسوم (اختياري)')} value={tags}
+          onChange={(e) => setTags(e.target.value)}
+          hint={L(null, 'Comma separated, used by shop search and filters', 'مفصولة بفاصلة، بتستخدم في البحث والفلاتر')} />
         {(!material || !care) && (
           <div className="pa-hint pa-hint--warn">
             {L('materialCareEmptyWarn', 'Material or care is empty: the product page hides that section.', 'الخامة أو العناية فاضية: القسم ده هيختفي من صفحة المنتج.')}
@@ -539,6 +635,76 @@ export default function ProductEditor({ productId, copyFrom, categories, L, onCl
             onChange={(variantId, value) =>
               setStock((prev) => ({ ...prev, [variantId]: Math.max(0, Math.floor(Number(value) || 0)) }))}
           />
+        )}
+      </section>
+
+      <section className="pa-editor__section">
+        <div className="pa-group-title">
+          {L('variantSkus', 'Variant SKUs & photos', 'أرقام المنتج (SKU) وصوره')}
+          <span className="pa-subtitle" style={{ marginInlineStart: 8, fontWeight: 400 }}>
+            {L('variantSkusHint', 'Empty SKU keeps the generated one.', 'اترك الـ SKU فارغاً للاحتفاظ بالمعرّف التلقائي.')}
+          </span>
+        </div>
+        {colors.length === 0 || sizes.length === 0 ? (
+          <p className="pa-subtitle">
+            {L('needColorSize', 'Add at least one colour and one size to enter stock.', 'ضيف لون واحد ومقاس واحد عشان تدخل المخزون.')}
+          </p>
+        ) : (
+          <div className="pa-sku-list">
+            {colors.flatMap((c) => sizes.map((s) => {
+              const key = `${c.id}_${s}`
+              const value = variantMeta[key]?.sku ?? ''
+              return (
+                <div key={key} className="pa-sku-row">
+                  <span className="pa-sku-row__label">
+                    <span className="pa-dot pa-dot--sm" style={{ '--sw': c.hex }} />
+                    {loc(c.name, lang)} · {s}
+                  </span>
+                  <input
+                    className="pa-input pa-ltr"
+                    value={value}
+                    placeholder={productId ? canonicalSku(productId, key) : L('auto', 'Auto', 'تلقائي')}
+                    aria-label={`${loc(c.name, lang)} ${s} SKU`}
+                    onChange={(e) => setVariantMeta((prev) => ({
+                      ...prev,
+                      [key]: { ...prev[key], sku: e.target.value }
+                    }))}
+                    onBlur={() => {
+                      // Normalise only when the field is left, so typing a
+                      // multi-part SKU is not fought by a per-keystroke trim.
+                      setVariantMeta((prev) => ({
+                        ...prev,
+                        [key]: { ...prev[key], sku: normalizeSku(prev[key]?.sku) }
+                      }))
+                      setTouched((prev) => ({ ...prev, sku: true }))
+                    }}
+                  />
+                  {/* Variant-specific photography: the storefront prefers this
+                      photo for this exact colour+size, falling back to the
+                      colour's own images. */}
+                  <select
+                    className="pa-input"
+                    value={variantMeta[key]?.image ?? ''}
+                    aria-label={`${loc(c.name, lang)} ${s} photo`}
+                    onChange={(e) => setVariantMeta((prev) => ({
+                      ...prev,
+                      [key]: { ...prev[key], image: e.target.value || null }
+                    }))}
+                  >
+                    <option value="">{L(null, 'Colour photo', 'صورة اللون')}</option>
+                    {images.map((img, i) => (
+                      <option key={img.url ?? i} value={img.url}>
+                        {L(null, `Photo ${i + 1}`, `صورة ${i + 1}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )
+            }))}
+          </div>
+        )}
+        {activeErrors.sku && (touched.sku || submitted) && (
+          <div className="pa-error">{translateError(t, activeErrors.sku)}</div>
         )}
       </section>
 

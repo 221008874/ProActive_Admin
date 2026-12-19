@@ -17,6 +17,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
 import { bulkGenerate, setCouponActive, updateCoupon, deleteCoupon, fetchCoupons } from '../services/coupons'
 import { couponSheetPdf } from '../services/couponSheet'
+import { STORE_ORIGIN } from '../services/storeApi'
 
 const label = (t, lang) => (key, en, ar) => {
   if (key) {
@@ -30,6 +31,11 @@ export default function CouponsPage() {
   const { t, lang } = useLanguage()
   const toast = useToast()
   const L = label(t, lang)
+
+  // QR codes and the preview link must open the storefront, not this panel.
+  // STORE_ORIGIN is VITE_STORE_URL (or the store API's own origin); the panel's
+  // origin is only a last resort for a build with neither configured.
+  const storeOrigin = STORE_ORIGIN || window.location.origin
 
   const [coupons, setCoupons] = useState([])
   const [loading, setLoading] = useState(true)
@@ -153,11 +159,13 @@ export default function CouponsPage() {
     }
   }
 
-  // A4 preview: the first six, which is one sheet.
+  // Every still-redeemable coupon. The preview shows one A4 sheet (the first
+  // six); the export prints all of them, six per page.
   const printable = useMemo(
-    () => coupons.filter((c) => c.active && (c.usedCount ?? 0) < (c.maxUses ?? Infinity)).slice(0, 6),
+    () => coupons.filter((c) => c.active && (c.usedCount ?? 0) < (c.maxUses ?? Infinity)),
     [coupons]
   )
+  const previewSheet = useMemo(() => printable.slice(0, 6), [printable])
 
   return (
     <div className="pa-coupons">
@@ -216,24 +224,25 @@ export default function CouponsPage() {
         </section>
 
           {/* One A4 sheet as six tiles, each with its QR. What the owner will
-              actually hand out, visible before it is printed. */}
+              actually hand out, visible before it is printed; the export
+              prints every redeemable coupon, six per page. */}
           <section className="pa-sectioncard pa-sectioncard--stone">
             <div className="pa-sectioncard__head" style={{ alignItems: 'flex-start' }}>
               <div>
                 <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{t('a4Preview')}</h2>
                 <p className="pa-subtitle">{t('qrEncodes')}</p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => couponSheetPdf(printable, lang)} disabled={printable.length === 0}>
+              <Button variant="outline" size="sm" onClick={() => couponSheetPdf(printable, lang, storeOrigin)} disabled={printable.length === 0}>
                 {t('exportA4Sheet')}
               </Button>
             </div>
             <div className="pa-sectioncard__body">
-            {printable.length === 0
+            {previewSheet.length === 0
               ? <span className="pa-subtitle">{L('noCodes', 'Generate some codes to preview them here.', 'ولّد أكواد عشان تشوفها هنا.')}</span>
               : (
                 <>
                   <div className="pa-sheetpreview">
-                    {printable.map((c) => (
+                    {previewSheet.map((c) => (
                       <div key={c.code} className="pa-coupontile">
                         <div>
                           <p className="pa-coupontile__off">
@@ -246,7 +255,7 @@ export default function CouponsPage() {
                     ))}
                   </div>
                   <p className="pa-subtitle" style={{ marginTop: 8 }}>
-                    <bdi className="pa-ltr">{`${window.location.origin}/coupon/${printable[0].code}`}</bdi>
+                    <bdi className="pa-ltr">{`${storeOrigin}/coupon/${previewSheet[0].code}`}</bdi>
                   </p>
                 </>
               )}

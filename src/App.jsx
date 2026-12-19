@@ -12,11 +12,17 @@ import { RequireAdmin, AdminLayout, MorePage } from './pages/AdminShell'
 import OverviewPage from './pages/OverviewPage'
 import ProductsPage from './pages/ProductsPage'
 import OrdersPage from './pages/OrdersPage'
+import CustomersPage from './pages/CustomersPage'
+import ReportsPage from './pages/ReportsPage'
+import OpsPage from './pages/OpsPage'
+import StaffPage from './pages/StaffPage'
 import BillsPage from './pages/BillsPage'
 import CouponsPage from './pages/CouponsPage'
 import OperationsPage from './pages/OperationsPage'
 import LowStockPage from './pages/LowStockPage'
 import CategoriesPage from './pages/CategoriesPage'
+import SizeGuidesPage from './pages/SizeGuidesPage'
+import HomepagePage from './pages/HomepagePage'
 
 // Dev-only gallery of the design system, dropped from the production bundle by
 // the same DEV guard the store app uses. Delete this block and
@@ -32,8 +38,14 @@ const SECTION_PAGES = {
   overview: OverviewPage,
   products: ProductsPage,
   orders: OrdersPage,
+  customers: CustomersPage,
+  reports: ReportsPage,
+  ops: OpsPage,
+  staff: StaffPage,
   bills: BillsPage,
   categories: CategoriesPage,
+  sizeGuides: SizeGuidesPage,
+  homepage: HomepagePage,
   coupons: CouponsPage,
   operations: OperationsPage,
   lowStock: LowStockPage

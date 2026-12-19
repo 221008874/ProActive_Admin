@@ -42,7 +42,24 @@ export function validateCoupon({ count, type, value, minOrder, maxUses } = {}) {
 // amounts - never assume a missing type means percent.
 export function couponLabel(coupon, lang = "en") {
   if (!coupon) return "";
-  const value = Number(coupon.value ?? 0);
+  const value = couponValue(coupon);
   const body = coupon.type === "percent" ? `${value}%` : `${value} EGP`;
   return lang === "ar" ? `خصم ${body}` : `${body} off`;
+}
+
+// A coupon's worth, whichever field carries it. `value` is current; the older
+// generator wrote a flat `amount` with no `type`, and the storefront still
+// accepts both. Reading only `value` made a legacy coupon show as "0 EGP off"
+// in this panel while the shop gave it away.
+export function couponValue(coupon) {
+  const n = Number(coupon?.value ?? coupon?.amount ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+// The shape the panel works with: a resolved value and an explicit type, so
+// every screen, the A4 sheet and the edit dialog agree on what a legacy
+// document is worth. Nothing is written back by this.
+export function normalizeCoupon(coupon) {
+  if (!coupon) return coupon;
+  return { ...coupon, type: coupon.type ?? "fixed", value: couponValue(coupon) };
 }

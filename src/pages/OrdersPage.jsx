@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Button, Dialog, EmptyState, ErrorState, IconClose, IconPhone, PageTitle, Select, Skeleton, StatusPill,
+  Button, Dialog, EmptyState, ErrorState, Field, IconClose, IconPhone, PageTitle, Select, Skeleton, StatusPill,
   formatEGP, loc, thumb
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
@@ -30,14 +30,19 @@ const label = (t, lang) => (key, en, ar) => {
 /** The lifecycle, as data. `actions` are the buttons shown for that status. */
 const FLOW = {
   pending: ['confirm'],
-  confirmed: ['ship'],
+  confirmed: ['process'],
+  processing: ['ready'],
+  ready_for_shipment: ['ship'],
   shipped: ['deliver', 'return'],
   delivered: [],
   cancelled: [],
   returned: []
 }
 
-const STATUS_TABS = ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled']
+const STATUS_TABS = [
+  'pending', 'confirmed', 'processing', 'ready_for_shipment',
+  'shipped', 'delivered', 'cancelled'
+]
 
 const RANGES = ['today', 'last7Days', 'thisMonth', 'all']
 
@@ -107,7 +112,7 @@ export default function OrdersPage() {
     }, {})
   }, [allOrders, range])
 
-  const act = async (order, action) => {
+  const act = async (order, action, extra = {}) => {
     // Cancelling restores stock and coupon use, so it is confirmed in a real
     // dialog that spells out the consequences rather than a browser prompt.
     if (action === 'cancel') {
@@ -116,9 +121,21 @@ export default function OrdersPage() {
     }
     setBusy(true)
     try {
-      const next = { confirm: 'confirmed', ship: 'shipped', deliver: 'delivered', return: 'returned' }[action]
-      await setStatus(order.id, next)
-      toast.show(orderStatusLabel(t, next))
+      const next = {
+        confirm: 'confirmed', process: 'processing', ready: 'ready_for_shipment',
+        ship: 'shipped', deliver: 'delivered', return: 'returned'
+      }[action]
+      // A return puts the goods (and the coupon use) back, so it takes the
+      // same restock path as a cancel instead of a bare status write.
+      const result = next === 'returned'
+        ? await cancelOrder(order.id, 'returned')
+        : await setStatus(order.id, next, extra)
+      // The fallback path (no Store API configured) writes the order but cannot
+      // queue the shipping notification, so it must not look like the full one.
+      toast.show(result?.fallback
+        ? L(null, 'Updated, but no shipping notification was sent (Store API not configured).',
+          'تم التحديث، لكن لم يُرسل إشعار شحن (خدمة المتجر غير مضبوطة).')
+        : orderStatusLabel(t, next))
       setSelected(null)
       setReload((n) => n + 1)
     } catch (e) {
@@ -140,8 +157,11 @@ export default function OrdersPage() {
     if (!order) return
     setBusy(true)
     try {
-      await cancelOrder(order.id, 'cancelled')
-      toast.show(t('orderCancelled') ?? 'Order cancelled')
+      const result = await cancelOrder(order.id, 'cancelled')
+      toast.show(result?.fallback
+        ? L(null, 'Cancelled, but no notification was sent (Store API not configured).',
+          'تم الإلغاء، لكن لم يُرسل إشعار (خدمة المتجر غير مضبوطة).')
+        : (t('orderCancelled') ?? 'Order cancelled'))
       setSelected(null)
       setReload((n) => n + 1)
     } catch (e) {
@@ -230,7 +250,7 @@ export default function OrdersPage() {
           </div>
 
           {selected && (
-            <OrderDetail order={selected} busy={busy} lang={lang} onAction={act}
+            <OrderDetail key={selected.id} order={selected} busy={busy} lang={lang} onAction={act}
               onClose={() => setSelected(null)} />
           )}
         </div>
@@ -271,6 +291,20 @@ export default function OrdersPage() {
 function OrderDetail({ order, busy, lang, onAction, onClose }) {
   const { t } = useLanguage()
   const actions = FLOW[order.status] ?? []
+
+  // The parcel fields are edited here and only leave the panel with the
+  // "mark shipped" action; they are never written on their own.
+  const [carrier, setCarrier] = useState(order.fulfillment?.carrier ?? '')
+  const [trackingNumber, setTrackingNumber] = useState(order.fulfillment?.trackingNumber ?? '')
+
+  const paymentLabel = {
+    pending: t('paymentPending'), paid: t('paymentPaid'), refunded: t('paymentRefunded')
+  }[order.payment?.status ?? 'pending'] ?? order.payment?.status
+  const fulfillmentLabel = {
+    unfulfilled: t('fulfillmentUnfulfilled'), shipped: t('fulfillmentShipped'),
+    delivered: t('fulfillmentDelivered'), returned: t('fulfillmentReturned'),
+    cancelled: t('fulfillmentCancelled')
+  }[order.fulfillment?.status ?? 'unfulfilled'] ?? order.fulfillment?.status
 
   const mapsHref = order.address?.lat && order.address?.lng
     ? `https://maps.google.com/?q=${order.address.lat},${order.address.lng}`
@@ -353,6 +387,17 @@ function OrderDetail({ order, busy, lang, onAction, onClose }) {
         </section>
 
         <section className="pa-block" style={{ border: 0 }}>
+          <div className="pa-group-title">{t('shipping')}</div>
+          {/* Three states shown side by side, never merged into one pill. */}
+          <div className="pa-summary__row"><span>{t('paymentStatus')}</span><b>{paymentLabel}</b></div>
+          <div className="pa-summary__row"><span>{t('fulfillmentStatus')}</span><b>{fulfillmentLabel}</b></div>
+          <Field id="ship-carrier" label={t('carrier')} value={carrier}
+            onChange={(e) => setCarrier(e.target.value)} />
+          <Field id="ship-tracking" label={t('trackingNumber')} value={trackingNumber}
+            onChange={(e) => setTrackingNumber(e.target.value)} />
+        </section>
+
+        <section className="pa-block" style={{ border: 0 }}>
           <div className="pa-group-title">{t('history')}</div>
           {order.statusHistory?.length
             ? order.statusHistory.map((h, i) => (
@@ -370,7 +415,8 @@ function OrderDetail({ order, busy, lang, onAction, onClose }) {
           {t('printPackingSlip')}
         </Button>
         {actions.map((a) => (
-          <Button key={a} block disabled={busy} onClick={() => onAction(order, a)}>
+          <Button key={a} block disabled={busy}
+            onClick={() => onAction(order, a, a === 'ship' ? { shipping: { carrier, trackingNumber } } : {})}>
             {orderActionLabel(t, a)}
           </Button>
         ))}

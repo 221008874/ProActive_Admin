@@ -6,6 +6,33 @@ export function variantIdFor(colorId, size) {
   return `${colorId}_${size}`;
 }
 
+// One SKU representation everywhere: trimmed, upper-case, single-spaced. The
+// stored value is compared and displayed as-is, so a hand-typed "sd-red-m"
+// and the generated "SD-RED-M" are the same SKU rather than two.
+export function normalizeSku(value) {
+  return String(value ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+}
+
+// The canonical fallback, kept in sync with what has always been stored:
+// {productId}-{colorId}_{size}. Only used when a variant genuinely has no SKU.
+export function canonicalSku(productId, variantId) {
+  return `${productId}-${variantId}`.toUpperCase();
+}
+
+/**
+ * The SKU a variant is saved with.
+ *
+ * - A custom SKU is preserved verbatim (normalised), never regenerated.
+ * - A brand-new product ignores any SKU copied from another product: reusing
+ *   them would create cross-product duplicates that nothing validates.
+ * - Otherwise the canonical SKU is generated.
+ */
+export function resolveVariantSku({ sku, productId, variantId, isNewProduct = false }) {
+  const custom = normalizeSku(sku);
+  if (custom && !isNewProduct) return custom;
+  return canonicalSku(productId, variantId);
+}
+
 // Denormalised fields the storefront filters on, recomputed from the variants on
 // every save so they cannot drift. totalStock counts every active variant even
 // when it is at zero, so a "back in stock soon" product still counts as a
@@ -36,6 +63,77 @@ export function computeDiscountPct(price, compareAtPrice) {
 // mis-built grid before it silently truncates.
 export const MAX_VARIANTS = 400;
 
+// Fashion vocabulary (R1.3). Kept in step with the Store's
+// src/utils/fashionAttributes.js: these tokens are what it filters and renders.
+export const FITS = ["slim", "regular", "relaxed", "oversized"];
+
+export const ATTRIBUTE_GROUPS = {
+  fabric: ["cotton", "linen", "polyester", "wool", "silk", "denim", "viscose", "blend"],
+  pattern: ["solid", "floral", "striped", "printed", "embroidered", "plaid"],
+  occasion: ["casual", "work", "evening", "wedding", "sport"]
+};
+
+// Display labels only: the stored value is always the canonical token.
+export const FIT_LABELS = {
+  slim: { en: "Slim", ar: "ضيّق" },
+  regular: { en: "Regular", ar: "عادي" },
+  relaxed: { en: "Relaxed", ar: "واسع قليلاً" },
+  oversized: { en: "Oversized", ar: "أوفر سايز" }
+};
+
+export const ATTRIBUTE_VALUE_LABELS = {
+  fabric: {
+    cotton: { en: "Cotton", ar: "قطن" },
+    linen: { en: "Linen", ar: "كتان" },
+    polyester: { en: "Polyester", ar: "بوليستر" },
+    wool: { en: "Wool", ar: "صوف" },
+    silk: { en: "Silk", ar: "حرير" },
+    denim: { en: "Denim", ar: "دنيم" },
+    viscose: { en: "Viscose", ar: "فيسكوز" },
+    blend: { en: "Blend", ar: "خليط" }
+  },
+  pattern: {
+    solid: { en: "Solid", ar: "سادة" },
+    floral: { en: "Floral", ar: "مزهّر" },
+    striped: { en: "Striped", ar: "مخطط" },
+    printed: { en: "Printed", ar: "مطبوع" },
+    embroidered: { en: "Embroidered", ar: "مطرّز" },
+    plaid: { en: "Plaid", ar: "كاروهات" }
+  },
+  occasion: {
+    casual: { en: "Casual", ar: "يومي" },
+    work: { en: "Work", ar: "عمل" },
+    evening: { en: "Evening", ar: "سواريه" },
+    wedding: { en: "Wedding", ar: "أفراح" },
+    sport: { en: "Sport", ar: "رياضة" }
+  }
+};
+
+export function fitLabel(fit, lang = "en") {
+  return FIT_LABELS[fit]?.[lang] ?? FIT_LABELS[fit]?.en ?? fit ?? "";
+}
+
+export function attributeValueLabel(group, value, lang = "en") {
+  return ATTRIBUTE_VALUE_LABELS[group]?.[value]?.[lang]
+    ?? ATTRIBUTE_VALUE_LABELS[group]?.[value]?.en
+    ?? value ?? "";
+}
+
+/** A known fit token, or null. */
+export function sanitizeFit(value) {
+  return FITS.includes(value) ? value : null;
+}
+
+/** Keep only known attribute groups and values; anything else becomes null. */
+export function sanitizeAttributes(raw = {}) {
+  const out = {};
+  for (const [group, allowed] of Object.entries(ATTRIBUTE_GROUPS)) {
+    const value = raw?.[group];
+    out[group] = allowed.includes(value) ? value : null;
+  }
+  return out;
+}
+
 /**
  * The one slug rule, shared by the save path and the editor's live validation.
  *
@@ -55,6 +153,25 @@ export function slugify(text) {
 /** What the storefront will actually resolve the product by. */
 export function resolveSlug({ slug, title } = {}) {
   return String(slug || slugify(loc(title, "en"))).toLowerCase();
+}
+
+// The ancestor chain a product belongs to, root first. The storefront renders
+// it as the breadcrumb and filters on it, and nothing wrote it before. Takes
+// the flat category list the editor already loaded; a cycle in bad data stops
+// at the guard instead of hanging the form.
+export function categoryPathFor(categoryId, categories = []) {
+  if (!categoryId) return [];
+  const byId = new Map((categories ?? []).map((c) => [c.id, c]));
+  const path = [];
+  const seen = new Set();
+  let current = byId.get(categoryId);
+  // `seen` stops a cycle in bad data instead of walking it forever.
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    path.unshift(current.id);
+    current = current.parentId ? byId.get(current.parentId) : null;
+  }
+  return path;
 }
 
 export function validateProduct(data = {}, variants = []) {
@@ -93,6 +210,16 @@ export function validateProduct(data = {}, variants = []) {
     errors.variants = "Too many variants (max {max})";
   }
 
+  // Duplicate SKUs inside one product are always a mistake: a SKU identifies a
+  // single sellable combination. Uniqueness ACROSS products is not checked here
+  // (each product is saved in its own batch, with no global SKU index), so this
+  // validates the scope it can actually guarantee.
+  const skus = (Array.isArray(variants) ? variants : [])
+    .map((v) => normalizeSku(v?.sku))
+    .filter(Boolean);
+  const duplicates = [...new Set(skus.filter((sku, i) => skus.indexOf(sku) !== i))];
+  if (duplicates.length > 0) errors.sku = `Duplicate SKU: ${duplicates.join(", ")}`;
+
   return { errors, isValid: Object.keys(errors).length === 0 };
 }
 
@@ -102,7 +229,7 @@ export function validateProduct(data = {}, variants = []) {
 // the same colour × size grid, the same number coercions — so the list the
 // owner sees while typing and the list the service enforces on write can never
 // disagree.
-export function validateEditorForm(form = {}, stock = {}) {
+export function validateEditorForm(form = {}, stock = {}, variantMeta = {}) {
   return validateProduct(
     {
       price: Number(form.price),
@@ -118,12 +245,15 @@ export function validateEditorForm(form = {}, stock = {}) {
       // title, so a blank field here is NOT an error the owner has to fix.
       slug: resolveSlug({ slug: form.slug, title: form.title ?? { en: '', ar: '' } })
     },
-    variantsFromGrid(form.colors, form.sizes, stock)
+    variantsFromGrid(form.colors, form.sizes, stock, variantMeta)
   );
 }
 
 // Turns a colour x size grid into the flat variant array the batch writes.
-export function variantsFromGrid(colors, sizes, stockByKey = {}) {
+// `variantMeta` contributes the per-variant SKU (and mirrors the fields the save
+// path preserves) so the editor's live validation sees exactly what will be
+// written.
+export function variantsFromGrid(colors, sizes, stockByKey = {}, variantMeta = {}) {
   const out = [];
   for (const color of colors ?? []) {
     const colorId = typeof color === "string" ? color : color.id;
@@ -134,8 +264,9 @@ export function variantsFromGrid(colors, sizes, stockByKey = {}) {
         color: typeof color === "string" ? null : color.name?.en ?? colorId,
         size,
         stock: Number(stockByKey[key] ?? 0) || 0,
-        priceOverride: null,
-        active: true
+        priceOverride: variantMeta[key]?.priceOverride ?? null,
+        active: variantMeta[key]?.active !== false,
+        sku: normalizeSku(variantMeta[key]?.sku)
       });
     }
   }

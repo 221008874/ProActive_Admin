@@ -43,8 +43,30 @@ export async function saveSettings(patch) {
   return snap.data()
 }
 
-/* ----------------------------- governorates ----------------------------- */
+/* ------------------------------- taxonomy ------------------------------- */
 
+// The size and colour vocabulary the storefront's filters offer (and the
+// product editor's colour picker). Rides in the catalogue snapshot, so a write
+// here is a full rebuild.
+export async function fetchTaxonomy() {
+  const snap = await getDoc(doc(db, 'egp_settings', 'taxonomy'))
+  return snap.exists() ? snap.data() : {}
+}
+
+export async function saveTaxonomy({ sizes, colors }) {
+  const ref = doc(db, 'egp_settings', 'taxonomy')
+  const batch = writeBatch(db)
+  batch.set(ref, {
+    sizes: Array.isArray(sizes) ? sizes : [],
+    colors: Array.isArray(colors) ? colors : [],
+    updatedAt: serverTimestamp()
+  }, { merge: true })
+  await commitCatalogBatch(batch, FULL_REBUILD)
+  const snap = await getDoc(ref)
+  return snap.data()
+}
+
+/* ----------------------------- governorates ----------------------------- */
 // Sorted by document id rather than by a data field: `order` is optional on
 // documents written before it existed, and an orderBy on a missing field drops
 // the whole row from the result.
@@ -90,14 +112,19 @@ export async function ensureGovernorates(seed = []) {
     const current = existing.get(g.id)
     if (current) {
       // A governorate that exists but never got a name still needs one.
+      // `name` is bilingual everywhere it is read (store delivery dropdown,
+      // this panel's table), so the seed writes both halves - a bare string
+      // made the storefront fall back to the document id in Arabic.
       if (!current.name && g.name) {
-        batch.set(doc(db, 'egp_governorate_costs', g.id), { name: g.name }, { merge: true })
+        batch.set(doc(db, 'egp_governorate_costs', g.id), {
+          name: { ar: g.nameAr ?? g.name, en: g.name }
+        }, { merge: true })
         added++
       }
       continue
     }
     batch.set(doc(db, 'egp_governorate_costs', g.id), {
-      name: g.name,
+      name: { ar: g.nameAr ?? g.name, en: g.name },
       cost: g.defaultCost ?? 60,
       minOrder: 0,
       active: true,

@@ -6,9 +6,10 @@
 import { doc, collection, getDoc, getDocs, query, where, orderBy, runTransaction, arrayUnion, increment, writeBatch } from "firebase/firestore";
 import { db, auth } from "../services/firebase";
 import { commitCatalogBatch, scheduleCatalogRebuild } from "./catalogDirty";
-import { canTransition } from "./orderLogic";
+import { canTransition, nextFulfillment, nextPayment, normalizeShipping } from "./orderLogic";
 import { computeDenorm } from "./productLogic";
 import { serverTimestamp } from "firebase/firestore";
+import { storeApi } from "./storeApi";
 
 export {
   ORDER_STATUSES,
@@ -23,7 +24,17 @@ export {
 
 const actor = () => auth?.currentUser?.email ?? "admin";
 
-export async function setStatus(orderId, status) {
+export async function setStatus(orderId, status, extra = {}) {
+  // With the Store API configured, every order mutation goes through its admin
+  // route: that is the path that writes stock_movements and admin_logs in the
+  // same transaction. The local transaction below is the fallback for a
+  // deployment without VITE_STORE_API_BASE.
+  if (storeApi.isConfigured()) {
+    // `shipping` and `paymentStatus` are validated server-side; the panel only
+    // supplies them.
+    return storeApi.postJson("/admin/order/status", { orderId, status, ...extra });
+  }
+
   const ref = doc(db, "orders_egp", orderId);
 
   await runTransaction(db, async (tx) => {
@@ -34,24 +45,58 @@ export async function setStatus(orderId, status) {
       throw err;
     }
 
-    const current = snap.data().status ?? "pending";
+    const order = snap.data();
+    const current = order.status ?? "pending";
     if (!canTransition(current, status)) {
       const err = new Error(`BAD_TRANSITION:${current}->${status}`);
       err.code = "BAD_TRANSITION";
       throw err;
     }
 
+    const now = Date.now();
+    const shipping = normalizeShipping(extra.shipping ?? {});
     tx.update(ref, {
       status,
       adminConfirmed: status !== "pending",
-      statusHistory: arrayUnion({ status, at: Date.now(), by: actor() })
+      // Same separation as the Store's route, so the offline fallback cannot
+      // leave payment/fulfillment disagreeing with the status.
+      fulfillment: nextFulfillment(order.fulfillment ?? {}, status, shipping, now),
+      payment: nextPayment(order.payment ?? { method: order.paymentMethod ?? "cod" }, status, extra.paymentStatus, now),
+      updatedAt: now,
+      statusHistory: arrayUnion({ status, at: now, by: actor() })
     });
   });
+
+  // Told to the caller so the panel can say the notification/audit steps did
+  // not run: this path writes the shared database directly, but it cannot
+  // queue the owner's webhook or the stock-movement log the server route owns.
+  return { ok: true, fallback: true };
 }
 
 // Cancel / return puts stock and coupon usage back. Idempotent: running it
 // twice must not double-credit the stock.
 export async function cancelOrder(orderId, newStatus = "cancelled") {
+  // Same single-write-path rule as setStatus. A return sends an explicit
+  // per-item decision (all lines restocked by default); a cancel restocks
+  // everything.
+  if (storeApi.isConfigured()) {
+    const snap = await getDoc(doc(db, "orders_egp", orderId));
+    const items = snap.exists() ? snap.data().items ?? [] : [];
+    return storeApi.postJson("/admin/order/status", {
+      orderId,
+      status: newStatus,
+      ...(newStatus === "returned"
+        ? {
+            restockItems: items.map((i) => ({
+              productId: i.productId,
+              variantId: i.variantId,
+              restock: true
+            }))
+          }
+        : { restock: true })
+    });
+  }
+
   const ref = doc(db, "orders_egp", orderId);
 
   await runTransaction(db, async (tx) => {
@@ -126,6 +171,7 @@ export async function cancelOrder(orderId, newStatus = "cancelled") {
   await commitCatalogBatch(batch);
 
   scheduleCatalogRebuild();
+  return { ok: true, fallback: true };
 }
 
 /**

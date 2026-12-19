@@ -11,6 +11,8 @@
 const STATUS_KEY = {
   pending: 'statusPending',
   confirmed: 'statusConfirmed',
+  processing: 'statusProcessing',
+  ready_for_shipment: 'statusReadyForShipment',
   shipped: 'statusShipped',
   delivered: 'statusDelivered',
   cancelled: 'statusCancelled',
@@ -19,6 +21,8 @@ const STATUS_KEY = {
 
 const ACTION_KEY = {
   confirm: 'confirmForShipping',
+  process: 'startProcessing',
+  ready: 'markReadyForShipment',
   ship: 'markShipped',
   deliver: 'markDelivered',
   return: 'markReturned',

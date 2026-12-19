@@ -391,6 +391,21 @@ details[open] > summary::after, .pa-acc details[open] summary::after { transform
 /* Column templates per table. Each table owns its own grid so a column can be
    sized for what it holds rather than every table sharing one shape. */
 .pa-table--coupons .pa-tr { grid-template-columns: minmax(0, 1.4fr) 110px 90px 120px 110px 150px; }
+.pa-table--customers .pa-tr { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 70px 110px 110px 220px; }
+@media (max-width: 767px) { .pa-table--customers .pa-tr { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } }
+.pa-table--reports .pa-tr { grid-template-columns: minmax(0, 1.4fr) 80px 90px 130px 80px; }
+.pa-table--compact .pa-tr { grid-template-columns: minmax(0, 1fr) 100px; }
+@media (max-width: 767px) { .pa-table--reports .pa-tr { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } }
+.pa-table--outbox .pa-tr { grid-template-columns: 130px 110px 90px minmax(0, 1fr); }
+.pa-table--ratelimits .pa-tr { grid-template-columns: minmax(0, 1.4fr) 70px 70px 150px 100px; }
+.pa-table--logs .pa-tr { grid-template-columns: 150px minmax(0, 1.1fr) minmax(0, 1.2fr) 150px; }
+.pa-table--movements .pa-tr { grid-template-columns: minmax(0, 1.2fr) 80px minmax(0, 1fr) 150px; }
+.pa-table--staff .pa-tr { grid-template-columns: minmax(0, 1.6fr) 110px 150px 150px; }
+@media (max-width: 767px) {
+  .pa-table--outbox .pa-tr, .pa-table--ratelimits .pa-tr,
+  .pa-table--logs .pa-tr, .pa-table--movements .pa-tr,
+  .pa-table--staff .pa-tr { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+}
 .pa-table--govs .pa-tr { grid-template-columns: minmax(0, 1.6fr) 140px 140px 80px; }
 
 /* Search field with a leading icon, so the control reads as a search box
@@ -590,6 +605,12 @@ a.pa-statcard:hover { border-color: var(--pa-ink); box-shadow: var(--pa-shadow-h
 }
 .pa-stock input[data-level="low"]  { background: var(--pa-cell-low-bg);  font-weight: 700; }
 .pa-stock input[data-level="zero"] { background: var(--pa-cell-zero-bg); border-color: var(--pa-sale); font-weight: 700; }
+
+/* Per-variant SKUs: one row per colour × size, label beside a code field. */
+.pa-sku-list { display: flex; flex-direction: column; gap: 6px; }
+.pa-sku-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr); align-items: center; gap: 8px; }
+.pa-sku-row__label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.pa-sku-row input { height: 44px; }
 
 /* Admin on phones: sidebar -> bottom bar, tables -> cards */
 @media (max-width: 767px) {

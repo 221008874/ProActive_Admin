@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Button, ErrorState, Field, PageTitle, Skeleton
+  Button, Checkbox, ErrorState, Field, IconPlus, IconTrash, PageTitle, Skeleton
 } from '../ui'
 import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
@@ -18,7 +18,7 @@ import { rebuildCatalog } from '../services/catalog'
 import { loc } from '../ui'
 import {
   fetchGovernorates, saveGovernorate, ensureGovernorates,
-  fetchSettings, saveSettings
+  fetchSettings, saveSettings, fetchTaxonomy, saveTaxonomy
 } from '../services/settings'
 import { EGYPT_GOVERNORATES } from '../config/egypt'
 
@@ -48,6 +48,19 @@ export default function OperationsPage() {
   // Store settings form state
   const [freeShippingThreshold, setFreeShippingThreshold] = useState('')
   const [whatsapp, setWhatsapp] = useState('')
+  const [ordersOpen, setOrdersOpen] = useState(true)
+  const [minimumOrder, setMinimumOrder] = useState('')
+  const [announcementAr, setAnnouncementAr] = useState('')
+  const [announcementEn, setAnnouncementEn] = useState('')
+  const [highValue, setHighValue] = useState('')
+  const [rateIpHour, setRateIpHour] = useState('')
+  const [rateIpDay, setRateIpDay] = useState('')
+  const [ratePhoneDay, setRatePhoneDay] = useState('')
+
+  // Taxonomy: the size/colour vocabulary the shop filters offer.
+  const [taxSizes, setTaxSizes] = useState('')
+  const [taxColors, setTaxColors] = useState([])
+  const [savingTaxonomy, setSavingTaxonomy] = useState(false)
 
   const publishCatalog = async () => {
     setPublishing(true)
@@ -73,12 +86,26 @@ export default function OperationsPage() {
       // A project that never seeded its governorates gets them now, rather
       // than an empty table the owner has to fill in one row at a time.
       await ensureGovernorates(EGYPT_GOVERNORATES).catch((e) => console.warn('seed skipped:', e))
-      const [list, general] = await Promise.all([fetchGovernorates(), fetchSettings()])
+      const [list, general, taxonomy] = await Promise.all([fetchGovernorates(), fetchSettings(), fetchTaxonomy()])
       setGovs(list)
       setSettings(general)
       // Initialize form fields from loaded settings
       setFreeShippingThreshold(general.freeShippingThreshold ?? 800)
       setWhatsapp(general.whatsapp ?? '')
+      // The kill switch the server refuses orders on (false = closed).
+      setOrdersOpen(general.ordersOpen !== false)
+      setMinimumOrder(general.minimumOrderAmount ?? 0)
+      const ann = general.announcement
+      setAnnouncementAr(typeof ann === 'object' ? ann?.ar ?? '' : (typeof ann === 'string' ? ann : ''))
+      setAnnouncementEn(typeof ann === 'object' ? ann?.en ?? '' : '')
+      setHighValue(general.highValueThreshold ?? 0)
+      setRateIpHour(general.rateLimits?.perIpHour ?? '')
+      setRateIpDay(general.rateLimits?.perIpDay ?? '')
+      setRatePhoneDay(general.rateLimits?.perPhoneDay ?? '')
+      setTaxSizes((taxonomy.sizes ?? []).join(', '))
+      setTaxColors((taxonomy.colors ?? []).map((c) => ({
+        id: c.id ?? '', ar: c.name?.ar ?? '', en: c.name?.en ?? '', hex: c.hex ?? '#121212'
+      })))
     } catch (e) {
       console.error('Could not load operations settings:', e)
       setError(e)
@@ -104,10 +131,23 @@ export default function OperationsPage() {
   const saveStoreSettings = async () => {
     setSavingSettings(true)
     try {
-      await saveGeneral({
+      const patch = {
         freeShippingThreshold: Number(freeShippingThreshold),
-        whatsapp: whatsapp
-      })
+        whatsapp,
+        ordersOpen,
+        minimumOrderAmount: Number(minimumOrder) || 0,
+        announcement: { ar: announcementAr.trim(), en: announcementEn.trim() }
+      }
+      // Only write a limit the owner actually set: a 0 would override the
+      // server's default and rate-limit every shopper (count >= 0).
+      const rateLimits = {}
+      if (Number(rateIpHour) > 0) rateLimits.perIpHour = Number(rateIpHour)
+      if (Number(rateIpDay) > 0) rateLimits.perIpDay = Number(rateIpDay)
+      if (Number(ratePhoneDay) > 0) rateLimits.perPhoneDay = Number(ratePhoneDay)
+      if (Object.keys(rateLimits).length) patch.rateLimits = rateLimits
+      if (Number(highValue) > 0) patch.highValueThreshold = Number(highValue)
+
+      await saveGeneral(patch)
       toast.show(t('saved'))
     } catch (e) {
       console.error('Could not save store settings:', e)
@@ -128,6 +168,31 @@ export default function OperationsPage() {
   }
 
   const activeCount = useMemo(() => govs.filter((g) => g.active !== false).length, [govs])
+
+  const saveTaxonomySettings = async () => {
+    setSavingTaxonomy(true)
+    try {
+      await saveTaxonomy({
+        sizes: taxSizes.split(',').map((s) => s.trim()).filter(Boolean),
+        colors: taxColors
+          .map((c) => ({
+            id: String(c.id).trim(),
+            name: { ar: String(c.ar ?? '').trim(), en: String(c.en ?? '').trim() },
+            hex: String(c.hex ?? '').trim() || '#121212'
+          }))
+          .filter((c) => c.id)
+      })
+      toast.show(t('saved'))
+    } catch (e) {
+      console.error('Could not save taxonomy:', e)
+      toast.show(e?.message ?? t('error'))
+    } finally {
+      setSavingTaxonomy(false)
+    }
+  }
+
+  const setColor = (index, key, value) =>
+    setTaxColors((prev) => prev.map((c, i) => (i === index ? { ...c, [key]: value } : c)))
 
   return (
     <div className="pa-operations">
@@ -176,9 +241,59 @@ export default function OperationsPage() {
                     dir="ltr"
                   />
                 </div>
+                <div className="pa-editor__row">
+                  <Field
+                    id="fs-min-order"
+                    label={L(null, 'Minimum order (EGP)', 'الحد الأدنى للطلب (ج.م)')}
+                    type="number" min="0" step="1"
+                    value={minimumOrder}
+                    onChange={(e) => setMinimumOrder(e.target.value)}
+                    suffix="ج.م"
+                    hint={L(null, 'Used when a governorate has no minimum of its own.', 'بيستخدم لو المحافظة ملهاش حد أدنى خاص.')}
+                  />
+                  <Field
+                    id="fs-high-value"
+                    label={L(null, 'High-value flag (EGP)', 'حد الطلب الكبير (ج.م)')}
+                    type="number" min="0" step="1"
+                    value={highValue}
+                    onChange={(e) => setHighValue(e.target.value)}
+                    suffix="ج.م"
+                    hint={L(null, 'Orders at or above this are flagged for review.', 'الطلبات من الرقم ده وطالع بتتحط للمراجعة.')}
+                  />
+                </div>
+                <div className="pa-editor__row">
+                  <Field id="ann-ar" label={L(null, 'Announcement (AR)', 'الإعلان (عربي)')}
+                    value={announcementAr} dir="rtl"
+                    onChange={(e) => setAnnouncementAr(e.target.value)} />
+                  <Field id="ann-en" label={L(null, 'Announcement (EN)', 'الإعلان (إنجليزي)')}
+                    value={announcementEn}
+                    onChange={(e) => setAnnouncementEn(e.target.value)} />
+                </div>
+                <div className="pa-editor__row">
+                  <Field id="rate-ip-hour" label={L(null, 'Orders / IP / hour', 'طلبات / IP / ساعة')}
+                    type="number" min="0" step="1" value={rateIpHour}
+                    onChange={(e) => setRateIpHour(e.target.value)} />
+                  <Field id="rate-ip-day" label={L(null, 'Orders / IP / day', 'طلبات / IP / يوم')}
+                    type="number" min="0" step="1" value={rateIpDay}
+                    onChange={(e) => setRateIpDay(e.target.value)} />
+                  <Field id="rate-phone-day" label={L(null, 'Orders / phone / day', 'طلبات / رقم / يوم')}
+                    type="number" min="0" step="1" value={ratePhoneDay}
+                    onChange={(e) => setRatePhoneDay(e.target.value)} />
+                </div>
+                <Checkbox
+                  id="orders-open"
+                  label={L(null, 'Orders open (uncheck to stop new orders)', 'استقبال الطلبات (شيل العلامة لوقف الطلبات)')}
+                  checked={ordersOpen}
+                  onChange={setOrdersOpen}
+                />
+                {!ordersOpen && (
+                  <div className="pa-hint pa-hint--warn">
+                    {L(null, 'Checkout is closed for shoppers while this is unchecked.', 'الشراء متوقف للعملاء طول ما العلامة مش موجودة.')}
+                  </div>
+                )}
                 <p className="pa-subtitle">
-                  {L('settingsLabels', 'Free shipping threshold, and the WhatsApp number shown to customers.',
-                    'حد الشحن المجاني، ورقم الواتساب اللي بيظهر للعملاء.')}
+                  {L('settingsLabels', 'Free shipping threshold, WhatsApp number, checkout limits and the store announcement.',
+                    'حد الشحن المجاني، رقم الواتساب، حدود الطلب وإعلان المتجر.')}
                 </p>
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <Button onClick={saveStoreSettings} disabled={savingSettings}>
@@ -211,6 +326,55 @@ export default function OperationsPage() {
               </div>
             </section>
           </div>
+
+          {/* The size/colour vocabulary: the shop's filter options and the
+              product editor's colour list both come from this document. */}
+          <section className="pa-sectioncard">
+            <div className="pa-sectioncard__head">
+              <div>
+                <h2 style={{ fontSize: 20, lineHeight: '26px' }}>{L(null, 'Sizes & colours', 'المقاسات والألوان')}</h2>
+                <p className="pa-subtitle">
+                  {L(null, 'The vocabulary the shop filters and the product editor offer.',
+                    'القاموس اللي فلاتر المتجر ومحرر المنتج بيستخدموه.')}
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={saveTaxonomySettings} disabled={savingTaxonomy}>
+                {savingTaxonomy ? L(null, 'Saving…', 'جاري الحفظ…') : L(null, 'Save', 'حفظ')}
+              </Button>
+            </div>
+            <div className="pa-sectioncard__body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <Field
+                id="tax-sizes"
+                label={L(null, 'Sizes (comma separated)', 'المقاسات (مفصولة بفاصلة)')}
+                value={taxSizes}
+                onChange={(e) => setTaxSizes(e.target.value)}
+                hint="XS, S, M, L, XL, XXL, 3XL"
+              />
+              <div className="pa-group-title">{L(null, 'Colours', 'الألوان')}</div>
+              {taxColors.map((c, i) => (
+                <div key={i} className="pa-editor__row" style={{ alignItems: 'end' }}>
+                  <Field id={`tax-color-${i}-id`} label="ID" value={c.id} dir="ltr"
+                    onChange={(e) => setColor(i, 'id', e.target.value)} />
+                  <Field id={`tax-color-${i}-ar`} label="AR" value={c.ar} dir="rtl"
+                    onChange={(e) => setColor(i, 'ar', e.target.value)} />
+                  <Field id={`tax-color-${i}-en`} label="EN" value={c.en}
+                    onChange={(e) => setColor(i, 'en', e.target.value)} />
+                  <Field id={`tax-color-${i}-hex`} label="HEX" value={c.hex} dir="ltr"
+                    onChange={(e) => setColor(i, 'hex', e.target.value)} />
+                  <Button variant="outline" aria-label={L(null, 'Remove colour', 'احذف اللون')}
+                    onClick={() => setTaxColors((prev) => prev.filter((_, j) => j !== i))}>
+                    <IconTrash width={18} height={18} />
+                  </Button>
+                </div>
+              ))}
+              <div>
+                <Button variant="outline" size="sm"
+                  onClick={() => setTaxColors((prev) => [...prev, { id: '', ar: '', en: '', hex: '#121212' }])}>
+                  <IconPlus width={16} height={16} /> {L(null, 'Add colour', 'ضيف لون')}
+                </Button>
+              </div>
+            </div>
+          </section>
 
           <section style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="pa-railtitle">

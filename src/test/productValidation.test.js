@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { validateProduct, validateEditorForm, MAX_VARIANTS } from '../services/productLogic'
+import { validateProduct, validateEditorForm, MAX_VARIANTS, categoryPathFor } from '../services/productLogic'
 import { ar, en } from '../i18n/strings'
 
 // Three defects made "Could not save product" unsolvable for the owner:
@@ -160,5 +160,31 @@ describe('validateEditorForm: the live pass the panel renders from', () => {
       price: 0, compareAtPrice: null, title: { en: '', ar: '' }, slug: '', colors: [], images: [], sizes: ['M']
     }, []).errors
     expect(Object.keys(live).sort()).toEqual(Object.keys(service).sort())
+  })
+})
+
+describe('categoryPathFor', () => {
+  const cats = [
+    { id: 'women', parentId: null },
+    { id: 'dresses', parentId: 'women' },
+    { id: 'midi', parentId: 'dresses' }
+  ]
+
+  it('returns the ancestor chain, root first', () => {
+    expect(categoryPathFor('midi', cats)).toEqual(['women', 'dresses', 'midi'])
+  })
+
+  it('returns an empty path when no category is chosen', () => {
+    expect(categoryPathFor('', cats)).toEqual([])
+    expect(categoryPathFor(null, cats)).toEqual([])
+  })
+
+  it('ignores a category that is not in the list', () => {
+    expect(categoryPathFor('ghost', cats)).toEqual([])
+  })
+
+  it('stops on a cycle instead of hanging', () => {
+    const cyclic = [{ id: 'a', parentId: 'b' }, { id: 'b', parentId: 'a' }]
+    expect(categoryPathFor('a', cyclic)).toEqual(['b', 'a'])
   })
 })

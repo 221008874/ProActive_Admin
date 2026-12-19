@@ -58,7 +58,12 @@ export function toOrderView(doc) {
     adminConfirmed: d.adminConfirmed ?? false,
     items,
     createdAt: d.createdAt ?? null,
-    paymentMethod: d.paymentMethod ?? null,
+    paymentMethod: d.payment?.method ?? d.paymentMethod ?? null,
+    // The three states stay distinct in the view-model too.
+    paymentStatus: d.payment?.status ?? null,
+    fulfillmentStatus: d.fulfillment?.status ?? null,
+    carrier: d.fulfillment?.carrier ?? null,
+    trackingNumber: d.fulfillment?.trackingNumber ?? null,
     raw: d
   }
 }

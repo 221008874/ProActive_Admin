@@ -4,7 +4,7 @@
 // editor's centre of gravity is the stock grid (ProductEditor). Everything else
 // here is about finding the right one to edit.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button, EmptyState, ErrorState, IconPlus, IconSearch, PageTitle, Select, Skeleton,
   StatusPill, formatEGP, loc, thumb
@@ -13,6 +13,7 @@ import { useLanguage } from '../context/LanguageContext'
 import { useToast } from '../ui/overlays'
 import { fetchAllProducts } from '../services/products'
 import { fetchCategories } from '../services/categories'
+import { storeApi } from '../services/storeApi'
 import ProductEditor from './ProductEditor'
 
 const label = (t, lang) => (key, en, ar) => {
@@ -40,6 +41,45 @@ export default function ProductsPage() {
   const [status, setStatus] = useState('all')
   const [page, setPage] = useState(0)
   const [editing, setEditing] = useState(null)
+  const fileRef = useRef(null)
+  const [importing, setImporting] = useState(false)
+
+  // Bulk CSV import. The parsing, validation and stock movements all happen on
+  // the Store's server (/api/admin/import); the panel only reads the file and
+  // hands its text over, so the browser cannot drift from the server's rules.
+  const importCsv = async (file) => {
+    if (!file) return
+    if (!storeApi.isConfigured()) {
+      toast.show(L('apiNotConfigured', 'The store API URL is not configured.', 'رابط متجر الـ API مش مضبوط.'))
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
+    if (!window.confirm(L(
+      null,
+      `Import ${file.name}? Products with a matching slug are updated and stock is set to the file's values.`,
+      `هيتم استيراد ${file.name}؟ المنتجات اللي بنفس الرابط هتتحدث والمخزون هيبقى زي الملف.`
+    ))) {
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
+    setImporting(true)
+    try {
+      const csv = await file.text()
+      const result = await storeApi.postJson('/admin/import', { csv })
+      toast.show(L(
+        null,
+        `Imported ${result.products ?? 0} product(s), ${result.variants ?? 0} variant(s)`,
+        `اتستورد ${result.products ?? 0} منتج، ${result.variants ?? 0} مقاس`
+      ))
+      setReload((n) => n + 1)
+    } catch (e) {
+      console.error('CSV import failed:', e)
+      toast.show(e?.message ?? L(null, 'Import failed', 'الاستيراد فشل'))
+    } finally {
+      setImporting(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -138,6 +178,18 @@ export default function ProductsPage() {
             <Button onClick={() => setEditing({ isNew: true })}>
               <IconPlus width={18} height={18} />
               {t('addProduct')}
+            </Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,text/csv"
+              hidden
+              onChange={(e) => importCsv(e.target.files?.[0])}
+            />
+            <Button variant="outline" onClick={() => fileRef.current?.click()} disabled={importing}>
+              {importing
+                ? L(null, 'Importing…', 'جاري الاستيراد…')
+                : L(null, 'Import CSV', 'استيراد CSV')}
             </Button>
           </>
         }

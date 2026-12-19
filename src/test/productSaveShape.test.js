@@ -46,17 +46,22 @@ const slugify = (text) =>
  * change to the service that reintroduces the bug fails here rather than in
  * production.
  */
-function buildSaveShape(product, stock = { red_M: 3 }) {
+function buildSaveShape(product, stock = { red_M: 3 }, variantMeta = {}) {
   const { colors, sizes, ...rest } = product
   const variants = (colors ?? []).flatMap((c) =>
-    (sizes ?? []).map((s) => ({
-      colorId: c.id,
-      color: c.name?.en ?? c.id,
-      size: s,
-      stock: Number(stock?.[`${c.id}_${s}`] ?? 0),
-      priceOverride: null,
-      active: true
-    }))
+    (sizes ?? []).map((s) => {
+      const key = `${c.id}_${s}`
+      const meta = variantMeta[key] ?? {}
+      return {
+        colorId: c.id,
+        color: c.name?.en ?? c.id,
+        size: s,
+        stock: Number(stock?.[key] ?? 0),
+        priceOverride: meta.priceOverride ?? null,
+        active: meta.active !== false,
+        ...(meta.image ? { image: meta.image } : {})
+      }
+    })
   )
   const data = {
     ...rest,
@@ -66,7 +71,12 @@ function buildSaveShape(product, stock = { red_M: 3 }) {
     title: rest.title,
     price: Number(rest.price),
     compareAtPrice: rest.compareAtPrice == null ? null : Number(rest.compareAtPrice),
-    categoryId: rest.categoryId || null
+    categoryId: rest.categoryId || null,
+    status: rest.status || 'active',
+    gender: rest.gender || null,
+    tags: Array.isArray(rest.tags) ? rest.tags : [],
+    sizeGuideId: rest.sizeGuideId || null,
+    categoryPath: Array.isArray(rest.categoryPath) ? rest.categoryPath : []
   }
   return { data, variants }
 }
@@ -137,6 +147,33 @@ describe('a complete editor form produces a saveable document', () => {
     expect(buildSaveShape(validProduct()).data.categoryId).toBe('cat1')
     expect(buildSaveShape({ ...validProduct(), categoryId: '' }).data.categoryId).toBeNull()
   })
+
+  it('preserves per-variant fields the form does not edit', () => {
+    const { variants } = buildSaveShape(
+      validProduct(),
+      { red_M: 3 },
+      { red_M: { priceOverride: 399, active: false, image: 'https://example.test/red.jpg' } }
+    )
+    expect(variants[0]).toMatchObject({
+      priceOverride: 399, active: false, image: 'https://example.test/red.jpg'
+    })
+  })
+
+  it('defaults a missing status to active and carries the storefront fields', () => {
+    const { data } = buildSaveShape({
+      ...validProduct(),
+      status: undefined,
+      gender: 'women',
+      tags: ['linen'],
+      sizeGuideId: 'dresses-women',
+      categoryPath: ['women', 'dresses']
+    })
+    expect(data.status).toBe('active')
+    expect(data.gender).toBe('women')
+    expect(data.tags).toEqual(['linen'])
+    expect(data.sizeGuideId).toBe('dresses-women')
+    expect(data.categoryPath).toEqual(['women', 'dresses'])
+  })
 })
 
 describe('the service source still builds the save shape this test mirrors', () => {
@@ -147,5 +184,16 @@ describe('the service source still builds the save shape this test mirrors', () 
     expect(body, 'saveProductWithStock not found').not.toBe('')
     expect(body).toMatch(/colors:\s*variantColors/)
     expect(body).toMatch(/sizes:\s*variantSizes/)
+  })
+
+  it('keeps the storefront contract fields on the document', () => {
+    const body = productsSource.match(/export async function saveProductWithStock[\s\S]*?\n}/)?.[0] ?? ''
+    expect(body).toMatch(/status:\s*rest\.status \|\| "active"/)
+    expect(body).toMatch(/gender:/)
+    expect(body).toMatch(/tags:/)
+    expect(body).toMatch(/sizeGuideId:/)
+    expect(body).toMatch(/categoryPath:/)
+    expect(body).toMatch(/priceOverride:\s*meta\.priceOverride/)
+    expect(body).toMatch(/active:\s*meta\.active !== false/)
   })
 })
